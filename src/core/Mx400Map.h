@@ -1,5 +1,5 @@
 #pragma once
-// MX400 MIDI CC maps, transcribed from the owner's manual (Lexicon part 18-0446-A, 2006),
+// MX400 MIDI CC maps, transcribed from the owner's manual (Lexicon part 18-0446-A, 2006; checked against 18-0446V-D on 2026-11-27),
 // MIDI CC maps on printed pages 46 to 49. Pure C++17, no JUCE.
 //
 // Status of every entry: "official only" (printed in the manual, not yet checked on the

@@ -5,11 +5,11 @@ Status legend used in this file:
 - **untested**: every row. No entry has been tried on a real MX400. Rows marked **(check)** are also ambiguous in the print.
 - Lexicon publishes no SysEx format and no value lists for effect types or routing. Those are left raw (0 to 127) and nothing is invented for them.
 
-This file could not be re-checked against the PDF in the last editing session (no network access to the maker's site); it still reflects the earlier reading of the manual.
+Verified on 2026-11-27 against a copy of the English MX400 User Guide, part number 18-0446V-D (64-page PDF, rendered and read page by page): the MIDI Implementation Chart (p. 45) and all four CC maps (pp. 46, 47, 48 and 49) match the tables in this file row by row, including the Dual Stereo overlap of CC 26, 27 and 28 and the Pong Delay "Tap Ratio" entry, which are printed that way in this edition. The copy came from a third-party site (allfordj.ru), not from Lexicon, because Lexicon's own site was not reachable; it is a mirror of the manufacturer's manual. The MIDI system menu text on pp. 33 and 34 was not re-read line by line. Nothing here has been tested on hardware.
 
-Source: MX400 User Guide (Lexicon part 18-0446-A, 2006), pp. 33-34 (MIDI system menus), p. 45 (MIDI Implementation Chart) and pp. 46-49 (MIDI CC maps). The CC maps are images in the PDF; they were read by eye from rendered pages. Marked **(check)** where the print is ambiguous.
+Source: MX400 User Guide (Lexicon part 18-0446V-D, mirror copy; the first transcription used 18-0446-A, 2006), pp. 33-34 (MIDI system menus), p. 45 (MIDI Implementation Chart) and pp. 46-49 (MIDI CC maps). The CC maps are images in the PDF; they were read by eye from rendered pages. Marked **(check)** where the print is odd or ambiguous.
 
-Source tags: every entry below is "official: MX400 User Guide 18-0446-A" (page given per section) and **untested on hardware**. The CC maps are printed as images, so the numbers were read by eye; in the latest review pass the PDF could not be re-rendered, so they were not re-checked and stay as transcribed. Anything marked **(check)** is UNVERIFIED. Public copies of the guide: Thomann (images.thomann.de/pics/atg/atgdata/document/manual/195718.pdf) and manualslib.com/manual/382576/Lexicon-Mx400.html. The MX400 transmits no CC, so nothing can be read back from the unit.
+Source tags: every entry below is "documented: MX400 User Guide 18-0446V-D" (page given per section) and **untested on hardware**.
 
 ## Basics (chart, p. 45)
 
