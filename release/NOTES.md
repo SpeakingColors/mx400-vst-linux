@@ -1,4 +1,6 @@
-**MX400 Controller v0.2.0 (test build)**
+**MX400 Controller v0.2.1 (test build)**
+
+New in 0.2.1: a CLAP version next to the VST3, and the Windows installer is now installed and checked on every build.
 
 Use a Lexicon MX400 almost like a plugin: control it both ways over USB, and send a return track through it.
 - Knobs show real values (ms, Hz, dB, BPM) and follow the unit's front panel.
@@ -15,4 +17,4 @@ Use a Lexicon MX400 almost like a plugin: control it both ways over USB, and sen
 - Direct I/O adds delay (the ping shows how much). The DAW makes up for it in playback, not when you play live.
 - Projects saved with v0.1 still load.
 
-One zip: installers for Windows (.exe) and macOS (.pkg), Linux (Flatpak extension and a plain .vst3), the PDF manual, INSTALL.txt and SHA-256 sums. The installers are unsigned.
+One zip: installers for Windows (.exe) and macOS (.pkg), Linux (Flatpak extension and a plain .vst3 and .clap), the PDF manual, INSTALL.txt and SHA-256 sums. The installers are unsigned.

@@ -5,21 +5,21 @@ What it is: a MIDI controller plugin for the Lexicon MX400 hardware unit. It sen
 to the MX400. It does not process audio. Not affiliated with the maker of the MX400.
 
 Windows
-  Run windows\MX400Controller-Setup.exe. It installs two things: the VST3 plugin for your DAW
-  (C:\Program Files\Common Files\VST3, fixed location, all users) and the standalone app plus manual
+  Run windows\MX400Controller-Setup.exe. It installs the VST3 and CLAP plugins for your DAW
+  (C:\Program Files\Common Files\VST3 and CLAP, fixed locations, all users) and the standalone app plus manual
   (C:\Program Files\Studio 87\MX400, the folder the installer asks about).
   Windows may show a blue "unknown publisher" screen because the installer is not signed:
   click "More info", then "Run anyway".
   To avoid that screen: your browser marks downloads as "from the internet" and Windows warns about marked files. Either
   - right click the downloaded zip, choose Properties, tick Unblock, click OK, and only then extract it, or
   - download it with the Terminal app instead of the browser, which adds no mark:
-      curl.exe -L -o "$HOME\Downloads\MX400Controller.zip" https://github.com/SpeakingColors/mx400-vst-linux/releases/download/v0.2.0/MX400Controller-v0.2.0.zip
+      curl.exe -L -o "$HOME\Downloads\MX400Controller.zip" https://github.com/SpeakingColors/mx400-vst-linux/releases/download/v0.2.1/MX400Controller-v0.2.1.zip
   Only do this for files from the official release page.
   Remove: Settings > Apps > MX400 Controller > Uninstall. It asks if you also want your saved data deleted
   (default is No, so it stays).
 
 macOS
-  Open macos\MX400Controller-macOS.pkg. It installs the VST3 plugin, the standalone app, the manual and
+  Open macos\MX400Controller-macOS.pkg. It installs the VST3 and CLAP plugins, the standalone app, the manual and
   "Uninstall MX400 Controller".
   The installer is not notarized: if macOS blocks it, open System Settings > Privacy & Security and choose "Open Anyway".
   Easiest way without the warning: download the zip with Terminal instead of the browser (see docs/macos-install.md in the repo).
@@ -35,7 +35,8 @@ Linux, DAW installed as a Flatpak (for example Bitwig, Reaper or Ardour from Fla
 
 Linux, DAW installed natively
   Extract linux/MX400Controller-linux-vst3.tar.gz into ~/.vst3  (create the folder if needed), then rescan plugins.
-  Remove: delete the "MX400 Controller.vst3" folder from ~/.vst3.
+  For CLAP (Bitwig): extract linux/MX400Controller-linux-clap.tar.gz into ~/.clap. Use one of the two, not both.
+  Remove: delete "MX400 Controller.vst3" from ~/.vst3 and "MX400 Controller.clap" from ~/.clap.
   A standalone app is not in the Linux zip yet; use the plugin inside your DAW.
 
 Connecting the MX400

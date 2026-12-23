@@ -17,9 +17,12 @@ modules:
       build-args: [--share=network]     # JUCE is fetched at build time by CMake (not at install or run time)
     build-commands:
       - cmake -S . -B _b -G Ninja -DCMAKE_BUILD_TYPE=Release -DMX400_BUILD_PLUGIN_TEST=OFF
-      - cmake --build _b --parallel 2 --target MX400Controller_VST3
+      - cmake --build _b --parallel 2 --target MX400Controller_VST3 MX400Controller_CLAP
+      - find _b \( -name '*.so' -path '*.vst3/*' -o -name '*.clap' -type f \) -exec strip {} \;
       - mkdir -p /app/extensions/Plugins/MX400Controller/vst3
-      - cp -r "$(find _b -type d -name '*.vst3' | head -1)" /app/extensions/Plugins/MX400Controller/vst3/
+      - cp -r "$(dirname "$(find _b -type d -name Contents -path '*.vst3/Contents' | head -1)")" /app/extensions/Plugins/MX400Controller/vst3/
+      - mkdir -p /app/extensions/Plugins/MX400Controller/clap
+      - cp "$(find _b -name '*.clap' | head -1)" /app/extensions/Plugins/MX400Controller/clap/
     sources:
       - type: dir
         path: .

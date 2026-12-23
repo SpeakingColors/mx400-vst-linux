@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MX400Controller VERSION 0.2.0 LANGUAGES C CXX)
+project(MX400Controller VERSION 0.2.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -26,6 +26,9 @@ if(MX400_BUILD_PLUGIN)
   include(FetchContent)
   FetchContent_Declare(cat_ui GIT_REPOSITORY https://github.com/SpeakingColors/cat-ui GIT_TAG 66e91c060d651273eaf3ee9802c4916f0fd1e6da)
   FetchContent_MakeAvailable(cat_ui)
+  # CLAP version of the plugin (MIT licensed wrapper), pinned to one commit
+  FetchContent_Declare(clap_juce GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions GIT_TAG cacbc07d54a86f35c2c4430ab37cdb57b6b746da)
+  FetchContent_MakeAvailable(clap_juce)
 
   # JACK lets Direct I/O use any PipeWire channel on Linux. It is looked up when the plugin runs, so nobody has to install it.
   if(UNIX AND NOT APPLE)
@@ -58,6 +61,7 @@ if(MX400_BUILD_PLUGIN)
   target_link_libraries(MX400Controller PRIVATE
     cat_ui juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+  clap_juce_extensions_plugin(TARGET MX400Controller CLAP_ID "com.studio87.mx400controller" CLAP_FEATURES audio-effect multi-effects)
   # Processor checks (parameters to MIDI, no send on load): console app, runs offline.
   option(MX400_BUILD_PLUGIN_TEST "Build the processor test" ON)
   if(MX400_BUILD_PLUGIN_TEST)

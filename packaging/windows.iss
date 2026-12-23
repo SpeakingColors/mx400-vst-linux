@@ -23,6 +23,7 @@ CloseApplications=yes
 
 [Files]
 Source: "..\stage\vst3\*"; DestDir: "{commoncf64}\VST3\{#Product}.vst3"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\stage\clap\*.clap"; DestDir: "{commoncf64}\CLAP"; Flags: ignoreversion
 Source: "..\stage\{#Product}.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\stage\{#Name}-manual.pdf"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -33,6 +34,7 @@ Name: "{group}\Uninstall {#Product}"; Filename: "{uninstallexe}"
 
 [UninstallDelete]
 ; the plugin folder is removed by the uninstall log; these catch anything the program wrote next to its files
+Type: files; Name: "{commoncf64}\CLAP\{#Product}.clap"
 Type: filesandordirs; Name: "{commoncf64}\VST3\{#Product}.vst3"
 Type: filesandordirs; Name: "{app}"
 ; standalone app settings (audio device choice only, no presets); unverified exact location, removed if present

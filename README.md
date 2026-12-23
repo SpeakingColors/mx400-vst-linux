@@ -4,7 +4,7 @@
 
 <img src="assets/icon.svg" width="96" align="right" alt="icon">
 
-Free, open source MIDI controller plugin (VST3 and standalone) for the Lexicon MX400 hardware effects unit. Connected by USB it works both ways: it reads programs and names, loads effects, stores and renames programs, and makes and restores full backups. It does not process audio.
+Free, open source MIDI controller plugin (VST3, CLAP and standalone) for the Lexicon MX400 hardware effects unit. Connected by USB it works both ways: it reads programs and names, loads effects, stores and renames programs, and makes and restores full backups. It does not process audio.
 
 <p align="center"><img src="docs/screenshot.png" width="760" alt="MX400 Controller"></p>
 
@@ -24,7 +24,7 @@ See [Releases](../../releases). One zip per release: Windows and macOS installer
 ## Install notes
 - **Windows:** the installer is not signed yet, so SmartScreen may show "Windows protected your PC": click More info, then Run anyway. See the [code signing notes](docs/code-signing-policy.md).
 - **macOS:** not signed or notarized by Apple (their program costs money; this project is free). macOS warns the first time; the easy fix is in [macOS install](docs/macos-install.md).
-- **Linux:** Flatpak extension for Flatpak DAWs, or copy the .vst3 to `~/.vst3`. Details in INSTALL.txt inside the zip.
+- **Linux:** Flatpak extension for Flatpak DAWs, or copy the .vst3 to `~/.vst3` (CLAP: `~/.clap`). Details in INSTALL.txt inside the zip.
 
 ## Build
 `cmake -S . -B build && cmake --build build` (needs a C++17 compiler; JUCE and cat-ui are fetched by CMake). Protocol tests without JUCE: `sh tests/run.sh`.

@@ -7,6 +7,7 @@
 - [x] v0.2: real units on every knob, exact values both ways, typed values, tap tempo, graphs drawn from the real values
 - [x] v0.2: program A and B in Dual Stereo; load, delete and single program files
 - [x] v0.2: Direct I/O with latency ping and Find my MX400, return ducker, surround depth, remembered setup, recall on load
+- [x] v0.2.1: CLAP version
 
 ## Needs the real unit
 - [ ] The read-only test in docs/CAPTURE-GUIDE.md, then store and restore

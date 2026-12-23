@@ -61,6 +61,7 @@ jobs:
           n=$(find stage/vst3 -type f -name "*.vst3" | wc -l)
           echo "::notice::VST3 binaries staged: $n; files: $(cd stage/vst3 && find . -type f | tr '\n' ' ' | head -c 400)"
           [ "$n" -ge 1 ] || { echo "::error::no VST3 binary staged from $v"; exit 1; }
+          mkdir -p stage/clap; cp "$(find build -name "*.clap" | head -1)" stage/clap/
           exe=$(find build -name "*.exe" -path "*Standalone*" | head -1); echo "EXE: $exe"
           cp "$exe" "stage/$PRODUCT.exe"
           cp manual/*.pdf "stage/$NAME-manual.pdf"
@@ -70,6 +71,15 @@ jobs:
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$iscc" ] || { choco install innosetup -y --no-progress; }
           "$iscc" "//DName=$NAME" "//DProduct=$PRODUCT" "//DData=MX400" "//DVersion=$ver" packaging/windows.iss
+      - name: Install it and look (a release without the plugin inside must never go out)
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem Output\*.exe)[0].FullName
+          Start-Process -Wait -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          $v = "$env:CommonProgramFiles\VST3\$env:PRODUCT.vst3\Contents\x86_64-win\$env:PRODUCT.vst3"; $c = "$env:CommonProgramFiles\CLAP\$env:PRODUCT.clap"; $e = "$env:ProgramFiles\Studio 87\$env:PRODUCT\$env:PRODUCT.exe"
+          foreach ($f in $v, $c, $e) { if (-not (Test-Path $f) -or (Get-Item $f).Length -lt 1000000) { Write-Output "::error::missing after install: $f"; exit 1 }; Write-Output "$f $((Get-Item $f).Length)" }
+          $info = Get-Content "$env:CommonProgramFiles\VST3\$env:PRODUCT.vst3\Contents\Resources\moduleinfo.json" -Raw; Write-Output $info
+          $tag = "$env:TAGIN".TrimStart('v'); if ($tag -and $info -notmatch [regex]::Escape("`"Version`": `"$tag`"")) { Write-Output "::error::installed plugin is not version $tag"; exit 1 }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows
@@ -94,16 +104,19 @@ jobs:
         run: |
           ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || ver=0.0.1
           id="io.github.speakingcolors.$(echo "$NAME" | tr 'A-Z' 'a-z')"
-          v=$(find build -type d -name "*.vst3" | head -1); a=$(find build -type d -name "*.app" | head -1)
+          v=$(dirname "$(find build -type d -name Contents -path "*.vst3/Contents" | head -1)"); a=$(find build -type d -name "*.app" | head -1)
           echo "VST3: $v  APP: $a"
-          mkdir -p root/vst3 root/app root/doc
+          mkdir -p root/vst3 root/clap root/app root/doc
+          cp -R "$(find build -name "*.clap" | head -1)" root/clap/
           osacompile -o "root/app/Uninstall $PRODUCT.app" packaging/macos-uninstall.applescript
           cp -R "$v" root/vst3/; cp -R "$a" root/app/; cp manual/*.pdf "root/doc/$NAME-manual.pdf"
-          codesign --force --deep -s - "root/vst3/$(basename "$v")"; codesign --force --deep -s - "root/app/$(basename "$a")"
+          for f in "root/vst3/$(basename "$v")/Contents/MacOS/"* root/clap/*.clap/Contents/MacOS/*; do strip -x "$f"; done
+          codesign --force --deep -s - root/clap/*.clap; codesign --force --deep -s - "root/vst3/$(basename "$v")"; codesign --force --deep -s - "root/app/$(basename "$a")"
           pkgbuild --root root/vst3 --identifier "$id.vst3" --version "$ver" --install-location "/Library/Audio/Plug-Ins/VST3" vst3.pkg
+          pkgbuild --root root/clap --identifier "$id.clap" --version "$ver" --install-location "/Library/Audio/Plug-Ins/CLAP" clap.pkg
           pkgbuild --root root/app --identifier "$id.app" --version "$ver" --install-location "/Applications" app.pkg
           pkgbuild --root root/doc --identifier "$id.doc" --version "$ver" --install-location "/Library/Application Support/Studio 87/MX400" doc.pkg
-          productbuild --package vst3.pkg --package app.pkg --package doc.pkg "$NAME-macOS.pkg"
+          productbuild --package vst3.pkg --package clap.pkg --package app.pkg --package doc.pkg "$NAME-macOS.pkg"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos
@@ -118,8 +131,10 @@ jobs:
           sudo apt-get install -y libasound2-dev libjack-jackd2-dev libx11-dev libxinerama-dev libxext-dev libxrandr-dev libxcursor-dev libxcomposite-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
           ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"; if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then sed -i.bak -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" CMakeLists.txt; rm -f CMakeLists.txt.bak; fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMX400_BUILD_PLUGIN_TEST=OFF
-          cmake --build build --parallel 4 --target MX400Controller_VST3
-          v=$(find build -type d -name "*.vst3" | head -1); echo "VST3: $v"
+          cmake --build build --parallel 4 --target MX400Controller_VST3 MX400Controller_CLAP
+          find build \( -name "*.so" -path "*.vst3/*" -o -name "*.clap" -type f \) -exec strip {} \;
+          c=$(find build -name "*.clap" | head -1); mkdir -p out; tar -C "$(dirname "$c")" -czf "out/$NAME-linux-clap.tar.gz" "$(basename "$c")"
+          v=$(dirname "$(find build -type d -name Contents -path "*.vst3/Contents" | head -1)"); echo "VST3: $v"
           mkdir -p out && tar -C "$(dirname "$v")" -czf "out/$NAME-linux-vst3.tar.gz" "$(basename "$v")"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
