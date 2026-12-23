@@ -20,7 +20,7 @@ public:
     static constexpr int kW = 1500, kH = 940;
 private:
     Mx400Processor& proc;
-    std::unique_ptr<mxui::Content> content;
+    int shownWidth = 0; std::unique_ptr<mxui::Content> content;
     juce::ComponentBoundsConstrainer constrainer;
     std::unique_ptr<juce::ResizableBorderComponent> border;
     juce::TooltipWindow tooltips { this, 900 };

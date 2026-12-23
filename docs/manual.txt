@@ -6,10 +6,15 @@ Version 0.2 is a test build. It has been tested against a simulated unit, not ye
 # Quick start
 1. Connect the MX400 to your computer with its USB cable. A 5-pin MIDI cable also works, but then the plugin can only send: the unit has no MIDI OUT.
 2. Open the plugin. In Settings, choose the MX400 as output and as input. The status at the top right says when it is connected both ways.
-3. Library: press Read loaded program to show what the unit holds, and Read names to fill the grid with its program names.
+3. The blue box at the top shows the program loaded on the unit. Click its name to pick another one. The names are read by themselves when the unit connects.
 4. Library: press Back up the MX400 once and keep the file.
 5. Panel: pick effects and routing from the lists, and turn the knobs. Both sides follow each other.
 6. Your ports, channels and wiring are remembered: the next copy of the plugin starts with them.
+
+# Stereo, Dual Stereo, Surround
+- Stereo: the MX400 is one stereo effect unit with two effects. The simplest choice for one return track.
+- Dual Stereo: it is two separate stereo effect units, program A and program B, each with two effects and its own inputs and outputs. A green frame shows whose knobs you see. Program B is only heard if something is connected to its own inputs and outputs.
+- Set the mode on the unit itself (System, System Config). The plugin shows the one it finds.
 
 # Panel
 - The box above a knob shows the real value. Double click it to type one: 140 bpm, 2.5s, 1/8d, 4k. The mouse wheel moves one step, with Shift ten.
@@ -51,7 +56,7 @@ No setting is sent when a project opens. When the ports open, the plugin only as
 - Close other MX400 software: on Windows only one program can use the port at a time.
 
 # Limits in this version
-- Tested with a simulated unit and a simulated interface only.
+- Tried on one real MX400 so far (Windows, Ableton Live, USB, Direct I/O): connecting, reading and Find my MX400. Store, restore and most single values are only tested with a simulated unit.
 - Over a 5-pin cable the unit rounds the values: the exact ones need USB.
 - Trims per surround channel do not exist on the MX400, so they are not here.
 - Standalone app is built for Windows and macOS; on Linux use the plugin.

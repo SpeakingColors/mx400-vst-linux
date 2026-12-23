@@ -126,7 +126,7 @@ public:
     bool canReach (int program) const { return linkUp.load() && program < reach.load(); }
     void connectUnit();
     void readUnit();                                        // read what is loaded and show it on the controls
-    void fetchNames();
+    void fetchNames (bool quiet = false);
     void backupUnit();
     void restoreUnit (const juce::File&);                   // makes a fresh backup first
     void storeProgram (int which, int program1to99, const juce::String& name);        // which: 0 = program A, 1 = program B
@@ -163,8 +163,13 @@ private:
     void sendProgramNow (int pr);
     void recallToUnit();
     void servicePing();
+    void note (const char*, const mx400::Bytes&);             // one line of the debug log
+    bool wantNames = false;
     void sayIo (const juce::String& s) { { const juce::ScopedLock sl (viewLock); ioText = s; } ++uiRev; }
     void loadSetup();
+public:
+    void keepWidth (int);          // the window opens as it was left
+private:
     void timerCallback() override;                 // the search, one pair at a time
     std::vector<std::pair<juce::String, juce::String>> hunt; size_t huntAt = 0; int huntStage = 0; double huntUntil = 0; juce::String huntOut, huntIn;
     void openIo();                                 // message thread

@@ -8,6 +8,10 @@ using namespace mx400;
 
 namespace mxui
 {
+// All text goes through here, so one number sets how big it is (read from a couch, too).
+static FontOptions textFont (float size, int style = Font::plain) { return FontOptions (size * 1.13f, style); }
+static FontOptions textFont (const String& name, float size, int style) { return FontOptions (name, size * 1.10f, style); }
+
 // ---- look: Neon Navy (the FX plugin look), PurrOne wood cheeks --------------------------------
 namespace C
 {
@@ -74,7 +78,7 @@ struct Look : catui::CatLookAndFeel
         auto led = Rectangle<float> (r.getX() + 8.0f, r.getCentreY() - 5.0f, 14.0f, 10.0f);
         g.setColour (b.getToggleState() ? C::mint() : Colour (0xff2d3060)); g.fillRoundedRectangle (led, 2.0f);
         g.setColour (C::text());
-        g.setFont (FontOptions (13.0f));
+        g.setFont (textFont (13.0f));
         g.drawText (b.getButtonText(), r.withTrimmedLeft (28.0f).reduced (2.0f, 0.0f), Justification::centredLeft, true);
     }
 };
@@ -92,7 +96,7 @@ static void drawStudioCat (Graphics& g, Rectangle<float> area)
 
 static void titleText (Graphics& g, const String& s, Rectangle<int> r)
 {
-    g.setColour (C::title()); g.setFont (FontOptions (14.0f, Font::bold));
+    g.setColour (C::title()); g.setFont (textFont (14.0f, Font::bold));
     g.drawText (s.toUpperCase(), r, Justification::centredLeft);
 }
 
@@ -131,7 +135,7 @@ public:
             if (b.scale == nullptr) return false;
             set (knobOf (*b.scale, stepOf (*b.scale, (float) slider.getValue()) + by)); return true;
         };
-        addChildComponent (edit); edit.setJustification (Justification::centred); edit.setFont (FontOptions (12.0f)); edit.setSelectAllWhenFocused (true);
+        addChildComponent (edit); edit.setJustification (Justification::centred); edit.setFont (textFont (12.0f)); edit.setSelectAllWhenFocused (true);
         edit.onReturnKey = [this] { finishEdit (true); }; edit.onEscapeKey = [this] { finishEdit (false); }; edit.onFocusLost = [this] { finishEdit (false); };
         setVisible (false);
     }
@@ -154,9 +158,9 @@ public:
     {
         auto chip = chipArea();
         g.setColour (C::graph()); g.fillRoundedRectangle (chip.toFloat(), 3.0f);
-        g.setColour (C::sky()); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 12.0f, Font::plain));
+        g.setColour (C::sky()); g.setFont (textFont (Font::getDefaultMonospacedFontName(), 12.0f, Font::plain));
         g.drawFittedText (shown, chip.reduced (2, 0), Justification::centred, 1, 0.7f);
-        g.setColour (C::text()); g.setFont (FontOptions (12.0f));
+        g.setColour (C::text()); g.setFont (textFont (12.0f));
         g.drawFittedText (label, getLocalBounds().removeFromBottom (15), Justification::centred, 1, 0.75f);
     }
     void mouseDoubleClick (const MouseEvent& e) override { if (prm != nullptr && chipArea().expanded (0, 2).contains (e.getPosition())) { edit.setBounds (chipArea().expanded (0, 2)); edit.setText (shown, false); edit.setVisible (true); edit.grabKeyboardFocus(); edit.selectAll(); } }
@@ -201,7 +205,7 @@ static String tipFor (const Control& c, const Map& m)
     return t + ". Double click the value to type one, turn the mouse wheel for single steps (Shift: ten).\nConnected over USB the exact value is sent. Without that, MIDI CC " + String (c.cc) + " goes out and the unit rounds it.";
 }
 
-static void axisText (Graphics& g, const String& s, float x, float y, Justification j = Justification::centred) { g.setColour (C::muted()); g.setFont (FontOptions (9.5f)); g.drawText (s, Rectangle<float> (x - 30, y, 60, 11), j); }
+static void axisText (Graphics& g, const String& s, float x, float y, Justification j = Justification::centred) { g.setColour (C::muted()); g.setFont (textFont (9.5f)); g.drawText (s, Rectangle<float> (x - 30, y, 60, 11), j); }
 
 // ---- live picture of what the effect does, drawn from the real values ----
 class GraphView : public Component
@@ -410,9 +414,9 @@ public:
     void paint (Graphics& g) override
     {
         panelBox (g, getLocalBounds(), "I/O: how the audio gets to the MX400");
-        g.setColour (C::muted()); g.setFont (FontOptions (12.5f)); g.drawText ("Send to", box[0].getBounds().withX (13).withWidth (60), Justification::centredLeft); g.drawText ("Return", box[1].getBounds().withX (13).withWidth (60), Justification::centredLeft);
+        g.setColour (C::muted()); g.setFont (textFont (12.5f)); g.drawText ("Send to", box[0].getBounds().withX (13).withWidth (60), Justification::centredLeft); g.drawText ("Return", box[1].getBounds().withX (13).withWidth (60), Justification::centredLeft);
         g.setColour (C::sky()); g.drawFittedText (status, line, Justification::centredLeft, 2, 0.8f);
-        g.setColour (C::muted()); g.setFont (FontOptions (11.0f)); g.drawFittedText (proc.directMode() ? "The plugin talks to your interface itself: use it alone on a return track, 100% wet, then press Ping once." : "Put this plugin behind your DAW's hardware insert. Or choose Direct I/O to use the MX400 like any plugin on a return track.", note, Justification::topLeft, 3);
+        g.setColour (C::muted()); g.setFont (textFont (11.0f)); g.drawFittedText (proc.directMode() ? "The plugin talks to your interface itself: use it alone on a return track, 100% wet, then press Ping once." : "Put this plugin behind your DAW's hardware insert. Or choose Direct I/O to use the MX400 like any plugin on a return track.", note, Justification::topLeft, 3);
     }
 private:
     void scan()
@@ -476,7 +480,7 @@ public:
     }
     void tick() { if (isShowing()) for (auto* k : knobs) k->tick(); }
     void resized() override { on.setBounds (getWidth() - 73, 5, 60, 25); auto r = getLocalBounds().reduced (13, 0); r.removeFromTop (40); auto k = r.removeFromTop (88); const int w = k.getWidth() / 4; for (auto* c : knobs) c->setBounds (k.removeFromLeft (w)); note = r; }
-    void paint (Graphics& g) override { panelBox (g, getLocalBounds(), "Surround to stereo depth"); g.setColour (C::muted()); g.setFont (FontOptions (11.0f)); g.drawText (proc.config() == Config::Surround ? "Front = close, rear = far" : "Active in Surround: front = close, rear = far", note, Justification::centredLeft); }
+    void paint (Graphics& g) override { panelBox (g, getLocalBounds(), "Surround to stereo depth"); g.setColour (C::muted()); g.setFont (textFont (11.0f)); g.drawText (proc.config() == Config::Surround ? "Front = close, rear = far" : "Active in Surround: front = close, rear = far", note, Justification::centredLeft); }
 private:
     Mx400Processor& proc; OwnedArray<KnobCell> knobs; ToggleButton on; std::unique_ptr<ButtonParameterAttachment> onAtt; Rectangle<int> note;
 };
@@ -489,6 +493,8 @@ public:
     {
         for (auto* b : { &progA, &progB }) { addAndMakeVisible (*b); b->setRadioGroupId (91); b->setClickingTogglesState (true); }
         progA.setButtonText ("Program A"); progB.setButtonText ("Program B"); progA.setToggleState (true, dontSendNotification);
+        progA.setTooltip ("Dual Stereo makes two separate stereo effect units out of the MX400: program A and program B, each with two effects and its own inputs and outputs. This shows the knobs of A.");
+        progB.setTooltip ("Shows the knobs of program B, the second of the two effect units. You only hear it if something is connected to its own inputs and outputs. Only one of the two is needed for one stereo track.");
         progA.onClick = [this] { current = 0; onChanged(); };
         progB.onClick = [this] { current = 1; onChanged(); };
         addAndMakeVisible (routeBox);
@@ -554,17 +560,17 @@ public:
         if (cfg == Config::Surround)
         {   // the four real channels of the unit, seen from above
             g.setColour (C::graph()); g.fillRoundedRectangle (diagram.toFloat(), 4.0f); const auto d = diagram.toFloat().reduced (30, 10);
-            auto spk = [&g] (float x, float y, const char* t, Colour c) { Rectangle<float> b (x - 24, y - 11, 48, 22); g.setColour (c); g.fillRoundedRectangle (b, 4.0f); g.setColour (Colours::white); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText (t, b, Justification::centred); };
+            auto spk = [&g] (float x, float y, const char* t, Colour c) { Rectangle<float> b (x - 24, y - 11, 48, 22); g.setColour (c); g.fillRoundedRectangle (b, 4.0f); g.setColour (Colours::white); g.setFont (textFont (12.0f, Font::bold)); g.drawText (t, b, Justification::centred); };
             spk (d.getX() + 24, d.getY() + 11, "L", Colour (0xff3d9a52)); spk (d.getRight() - 24, d.getY() + 11, "R", Colour (0xff3d9a52)); spk (d.getX() + 24, d.getBottom() - 11, "Ls", Colour (0xffb44040)); spk (d.getRight() - 24, d.getBottom() - 11, "Rs", Colour (0xffb44040));
             g.setColour (Colour (0xffa9b4e8)); g.fillEllipse (d.getCentreX() - 9, d.getCentreY() - 9, 18, 18); return;
         }
         const int routing = proc.routingView (cfg == Config::Stereo ? 0 : current);
         g.setColour (C::graph()); g.fillRoundedRectangle (diagram.toFloat(), 4.0f);
-        auto box = [&] (float x, float y, const char* t, Colour c) { Rectangle<float> b (x, y, 40, 26); g.setColour (c); g.fillRoundedRectangle (b, 4.0f); g.setColour (Colours::white); g.setFont (FontOptions (13.0f, Font::bold)); g.drawText (t, b, Justification::centred); };
+        auto box = [&] (float x, float y, const char* t, Colour c) { Rectangle<float> b (x, y, 40, 26); g.setColour (c); g.fillRoundedRectangle (b, 4.0f); g.setColour (Colours::white); g.setFont (textFont (13.0f, Font::bold)); g.drawText (t, b, Justification::centred); };
         auto ln = [&] (float x1, float y1, float x2, float y2) { g.setColour (C::muted()); g.drawLine (x1, y1, x2, y2, 1.5f); };
         const float cx = (float) diagram.getCentreX(), cy = (float) diagram.getCentreY(), x0 = (float) diagram.getX() + 24.0f, x1 = (float) diagram.getRight() - 24.0f;
         const Colour a = Colour (0xff3d9a52), b = Colour (0xffb44040);
-        g.setColour (C::muted()); g.setFont (FontOptions (11.0f));
+        g.setColour (C::muted()); g.setFont (textFont (11.0f));
         g.drawText ("IN", diagram.getX() + 2, (int) cy - 8, 22, 16, Justification::centred); g.drawText ("OUT", diagram.getRight() - 26, (int) cy - 8, 26, 16, Justification::centred);
         switch (routing)
         {
@@ -592,39 +598,55 @@ class ProgramBox : public Component, public SettableTooltipClient
 public:
     ProgramBox (Mx400Processor& p, int program) : proc (p), pr (program)
     {
-        setTooltip ("Program " + String (pr == 0 ? "A" : "B") + ". Click the arrows or turn the mouse wheel to change program, click FACTORY or USER to switch bank. Changing it sends bank select and program change to the MX400.");
+        setTooltip ("Program " + String (pr == 0 ? "A" : "B") + ". The program loaded on the MX400. Click the name to pick another one, use the arrows or the mouse wheel, or click USER or FACT to switch between your own and the factory programs. Changing it loads it on the MX400. In Dual Stereo the green frame shows whose knobs you see below.");
     }
     int prog() const { return (int) std::lround (proc.apvts.getRawParameterValue (pr == 0 ? "a_prog" : "b_prog")->load()); }
     int bank() const { return (int) std::lround (proc.apvts.getRawParameterValue (pr == 0 ? "a_bank" : "b_bank")->load()); }
     void setProg (int v) { set (pr == 0 ? "a_prog" : "b_prog", jlimit (1, 99, v)); }
     void setBank (int v) { set (pr == 0 ? "a_bank" : "b_bank", v); }
-    String nick() const { const auto u = proc.unitName (pr, bank(), prog()); if (u.isNotEmpty()) return u; return proc.getStr (("nick_" + String (proc.getInt ("config", 1)) + "_" + String (bank()) + "_" + String (prog())).toRawUTF8()); }
+    std::function<void()> onEdit; bool dual = false, editing = true;           // Dual Stereo: which of the two the knobs below belong to
+    String nameOf (int b, int n) const { const auto u = proc.unitName (pr, b, n); if (u.isNotEmpty()) return u; return proc.getStr (("nick_" + String (proc.getInt ("config", 1)) + "_" + String (b) + "_" + String (n)).toRawUTF8()); }
+    String nick() const
+    {
+        const auto v = proc.unitView(); const auto& st = v.state[pr];                // what the unit says it has loaded comes first
+        if (v.online && pr < v.units && ! v.current[pr].empty() && (st.index < 0 || (st.bank == bank() && st.index + 1 == prog()))) return String (v.current[pr]);
+        return nameOf (bank(), prog());
+    }
     void paint (Graphics& g) override
     {
-        auto r = getLocalBounds().toFloat().reduced (1.0f);
-        ColourGradient cg (Colour (0xff9fc0ff), 0, r.getY(), Colour (0xff5d86e6), 0, r.getBottom(), false);
+        auto r = getLocalBounds().toFloat().reduced (1.0f); const bool on = ! dual || editing;
+        ColourGradient cg (Colour (on ? 0xff9fc0ff : 0xff6f7fb0), 0, r.getY(), Colour (on ? 0xff5d86e6 : 0xff46558c), 0, r.getBottom(), false);
         g.setGradientFill (cg); g.fillRoundedRectangle (r, 5.0f);
+        if (dual && editing) { g.setColour (C::mint()); g.drawRoundedRectangle (r.reduced (1.0f), 5.0f, 2.0f); }
         g.setColour (Colour (0xff10163a));
-        g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 22.0f, Font::plain));
-        const String n = nick();
-        g.drawText (String (pr == 0 ? "A" : "B") + "  " + String (prog()).paddedLeft ('0', 2) + (n.isNotEmpty() ? "  " + n : String()), getLocalBounds().withTrimmedLeft (34).withTrimmedRight (116), Justification::centredLeft, true);
-        g.setFont (FontOptions (13.0f, Font::bold));
-        g.drawText (bank() ? "USER v" : "FACTORY v", getLocalBounds().removeFromRight (112), Justification::centred);
-        g.drawText ("<", getLocalBounds().removeFromLeft (30), Justification::centred);
+        auto a = getLocalBounds(); auto text = [&g] (const String& t, Rectangle<int> where, float size, Justification j = Justification::centred) { g.setFont (textFont (size, Font::bold)); g.drawFittedText (t, where, j, 1, 0.6f); };
+        text ("<", a.removeFromLeft (kArrow), 16.0f); text (bank() ? "USER" : "FACT", a.removeFromRight (kBank), 12.0f); text (">", a.removeFromRight (kArrow), 16.0f);
+        if (dual) text (pr == 0 ? "A" : "B", a.removeFromLeft (kLetter), 18.0f);
+        const String n = nick(); text (String (prog()).paddedLeft ('0', 2) + "  " + (n.isNotEmpty() ? n : String ("(name not read)")), a.reduced (4, 0), 16.0f, Justification::centredLeft);
     }
     void mouseDown (const MouseEvent& e) override
     {
-        if (e.x < 30) setProg (prog() - 1);
-        else if (e.x > getWidth() - 112) setBank (bank() ? 0 : 1);
-        else if (e.x > getWidth() - 140) setProg (prog() + 1);
-        else
+        const int w = getWidth(); if (onEdit) onEdit();
+        if (e.x < kArrow) setProg (prog() - 1);
+        else if (e.x > w - kBank) setBank (bank() ? 0 : 1);
+        else if (e.x > w - kBank - kArrow) setProg (prog() + 1);
+        else if (! dual || e.x > kArrow + kLetter)
         {
             PopupMenu m;
-            for (int g = 0; g < 10; ++g) { PopupMenu sub; for (int i = 1; i <= 10 && g * 10 + i <= 99; ++i) sub.addItem (g * 10 + i, String (g * 10 + i)); m.addSubMenu (String (g * 10 + 1) + " to " + String (jmin (99, g * 10 + 10)), sub); }
-            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [this] (int id) { if (id > 0) setProg (id); });
+            for (int b = 1; b >= 0; --b)
+            {
+                m.addSectionHeader (b ? "User programs" : "Factory programs");
+                for (int g = 0; g < 10; ++g)
+                {
+                    PopupMenu sub; for (int i = 1; i <= 10 && g * 10 + i <= 99; ++i) { const int n = g * 10 + i; sub.addItem (b * 100 + n, String (n) + "  " + nameOf (b, n), true, b == bank() && n == prog()); }
+                    m.addSubMenu (String (g * 10 + 1) + " to " + String (jmin (99, g * 10 + 10)), sub);
+                }
+            }
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [this] (int id) { if (id > 0) { setBank (id / 100); setProg (id % 100); } });
         }
         repaint();
     }
+    static constexpr int kArrow = 28, kBank = 54, kLetter = 30;
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { setProg (prog() + (w.deltaY > 0 ? 1 : -1)); repaint(); }
 private:
     void set (const String& id, int v)
@@ -641,7 +663,7 @@ public:
     AskPanel()
     {
         for (auto* c : std::initializer_list<Component*> { &title, &text, &edit, &ok, &cancel }) addAndMakeVisible (c);
-        title.setFont (FontOptions (18.0f, Font::bold)); title.setColour (Label::textColourId, C::title()); text.setJustificationType (Justification::topLeft);
+        title.setFont (textFont (18.0f, Font::bold)); title.setColour (Label::textColourId, C::title()); text.setJustificationType (Justification::topLeft);
         edit.setInputRestrictions (20, " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_abcdefghijklmnopqrstuvwxyz{|}~");
         cancel.setButtonText ("Cancel"); cancel.onClick = [this] { setVisible (false); };
         ok.onClick = [this] { setVisible (false); if (yes) yes (edit.getText().trim()); };
@@ -803,12 +825,12 @@ public:
             const bool cur = (i == sel);
             g.setColour (cur ? C::on() : C::panelDark()); g.fillRoundedRectangle (c.toFloat(), 4.0f);
             g.setColour (Colour (0xff4a4f8a)); g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 4.0f, 1.0f);
-            g.setColour (cur ? Colours::white : C::sky()); g.setFont (FontOptions (11.0f, Font::bold));
+            g.setColour (cur ? Colours::white : C::sky()); g.setFont (textFont (11.0f, Font::bold));
             g.drawText (String (i).paddedLeft ('0', 2), c.withHeight (15).reduced (6, 0), Justification::centredLeft);
-            g.setFont (FontOptions (12.0f)); g.setColour (C::text()); g.drawFittedText (n, c.withTrimmedTop (14).reduced (4, 1), Justification::centred, 1, 0.7f);
-            if (fav) { g.setColour (C::amber()); g.setFont (FontOptions (12.0f)); g.drawText ("*", c.removeFromTop (14).removeFromRight (12), Justification::centred); }
+            g.setFont (textFont (12.0f)); g.setColour (C::text()); g.drawFittedText (n, c.withTrimmedTop (14).reduced (4, 1), Justification::centred, 1, 0.7f);
+            if (fav) { g.setColour (C::amber()); g.setFont (textFont (12.0f)); g.drawText ("*", c.removeFromTop (14).removeFromRight (12), Justification::centred); }
         }
-        g.setColour (C::muted()); g.setFont (FontOptions (11.0f));
+        g.setColour (C::muted()); g.setFont (textFont (11.0f));
         g.drawText ("Click to select, double click to send, right click for favorite.", Rectangle<int> (left.getX() + 14, grid.getBottom() + 4, left.getWidth() - 28, 16), Justification::centredLeft);
         const auto in = proc.getStr ("inName");
         g.drawText (in.isEmpty() ? "No input chosen: pick the MX400's USB port in Settings." : "Listening on: " + in, Rectangle<int> (sysexBox.getX() + 14, sysexBox.getY() + 12, sysexBox.getWidth() - 28, 16), Justification::centredRight);
@@ -840,7 +862,7 @@ private:
     {
         const auto c = proc.captures(); if (row >= (int) c.size()) return;
         if (selected) { g.setColour (C::on()); g.fillRect (0, 0, w, h); }
-        g.setColour (C::text()); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 11.5f, Font::plain));
+        g.setColour (C::text()); g.setFont (textFont (Font::getDefaultMonospacedFontName(), 11.5f, Font::plain));
         g.drawText (c[(size_t) row].when.formatted ("%H:%M:%S") + "  " + String ((int) c[(size_t) row].data.size()).paddedLeft (' ', 6) + " B  " + String (toHex (c[(size_t) row].data, 10)), 6, 0, w - 8, h, Justification::centredLeft, true);
     }
     Mx400Processor& proc;
@@ -919,7 +941,7 @@ public:
             for (auto& l : proc.lastSent()) s += "  " + String (l) + "\n";
             f.replaceWithText (s); f.revealToUser();
         };
-        addAndMakeVisible (monitor); monitor.setMultiLine (true); monitor.setReadOnly (true); monitor.setScrollbarsShown (false); monitor.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 11.5f, Font::plain));
+        addAndMakeVisible (monitor); monitor.setMultiLine (true); monitor.setReadOnly (true); monitor.setScrollbarsShown (false); monitor.setFont (textFont (Font::getDefaultMonospacedFontName(), 11.5f, Font::plain));
         monitor.setTooltip ("The last messages the plugin sent to the MX400, newest at the bottom.");
         for (int i = 0; i < 9; ++i) { raws.add (new KnobCell (p)); addChildComponent (raws[i]); }
         fillPorts(); sync();
@@ -985,10 +1007,10 @@ public:
     void paint (Graphics& g) override
     {
         panelBox (g, midiBox, "MIDI and sending"); panelBox (g, actBox, "Actions and monitor"); panelBox (g, aboutBox, "About"); panelBox (g, rawBox, "Raw MIDI controls: front panel knobs, and what only MIDI can choose");
-        g.setColour (C::muted()); g.setFont (FontOptions (13.0f));
+        g.setColour (C::muted()); g.setFont (textFont (13.0f));
         const char* labels[] = { "Output to MX400", "Input from MX400", "Output route", "MIDI channel A", "MIDI channel B", "Send rate" };
         for (int i = 0; i < 6; ++i) g.drawText (labels[i], midiBox.getX() + 16, midiBox.getY() + 8 + 32 + i * 34, 210, 34, Justification::centredLeft);
-        g.setColour (C::text()); g.setFont (FontOptions (13.0f));
+        g.setColour (C::text()); g.setFont (textFont (13.0f));
         g.drawFittedText ("MX400 Controller " + String (JucePlugin_VersionString) + ", part of the Studio 87 cat plugins. Free and open source (AGPL-3.0-or-later).\n"
                           "Not affiliated with or endorsed by the maker of the MX400. The device name is used for compatibility only. No manufacturer logos or files are included.",
                           Rectangle<int> (aboutBox.getX() + 16, aboutBox.getY() + 40, aboutBox.getWidth() - 32, 56), Justification::topLeft, 4);
@@ -1024,6 +1046,7 @@ public:
             b.onClick = [this, i] { proc.setSetting ("config", i); rebuildAll(); };
         }
         addAndMakeVisible (progA); addAndMakeVisible (progB);
+        progA.onEdit = [this] { if (routing.current != 0) { routing.current = 0; rebuildAll(); } }; progB.onEdit = [this] { if (routing.current != 1) { routing.current = 1; rebuildAll(); } };
         const char* names[] = { "PANEL", "LIBRARY", "SURROUND", "SETTINGS" };
         for (int i = 0; i < 4; ++i)
         {
@@ -1088,7 +1111,7 @@ public:
         if (c == 1 && cur == 1) { effects[2]->rebuild(); effects[3]->rebuild(); effects[0]->setVisible (false); effects[1]->setVisible (false); }
         if (c == 2) { effects[0]->setVisible (false); effects[1]->setVisible (false); }
         surroundFx->rebuild();
-        progB.setVisible (c == 1);
+        progB.setVisible (c == 1); progA.dual = progB.dual = c == 1; progA.editing = cur == 0; progB.editing = cur == 1; progA.repaint(); progB.repaint();
         library.setDual (c == 1);
         settings.sync(); settings.rebuildRaw (cur); io.refresh(); depth.repaint();
         showPage (page);
@@ -1154,11 +1177,11 @@ public:
         g.setColour (C::panel()); g.fillRoundedRectangle (headArea.toFloat(), 6.0f);
         g.setColour (Colour (0xff3d4278)); g.drawRoundedRectangle (headArea.toFloat().reduced (0.5f), 6.0f, 1.0f);
         drawStudioCat (g, Rectangle<float> ((float) headArea.getX() + 14, (float) headArea.getY() + 6, 44, 38));
-        g.setColour (C::text()); g.setFont (FontOptions (24.0f, Font::bold)); g.drawText ("MX400", headArea.getX() + 66, headArea.getY() + 4, 120, 28, Justification::centredLeft);
-        g.setColour (C::muted()); g.setFont (FontOptions (10.0f)); g.drawText ("CONTROLLER", headArea.getX() + 67, headArea.getY() + 30, 120, 14, Justification::centredLeft);
+        g.setColour (C::text()); g.setFont (textFont (24.0f, Font::bold)); g.drawText ("MX400", headArea.getX() + 66, headArea.getY() + 4, 120, 28, Justification::centredLeft);
+        g.setColour (C::muted()); g.setFont (textFont (10.0f)); g.drawText ("CONTROLLER", headArea.getX() + 67, headArea.getY() + 30, 120, 14, Justification::centredLeft);
         // status: MIDI out / in
         auto st = statusArea;
-        auto dot = [&g, &st] (bool ok, const String& t, Colour on) { g.setColour (ok ? on : C::amber()); g.fillEllipse ((float) st.getX(), (float) st.getY() + 4, 8.0f, 8.0f); g.setColour (C::muted()); g.setFont (FontOptions (11.0f)); g.drawText (t, st.getX() + 12, st.getY(), st.getWidth() - 12, 16, Justification::centredLeft, true); st.translate (0, 16); };
+        auto dot = [&g, &st] (bool ok, const String& t, Colour on) { g.setColour (ok ? on : C::amber()); g.fillEllipse ((float) st.getX(), (float) st.getY() + 4, 8.0f, 8.0f); g.setColour (C::muted()); g.setFont (textFont (11.0f)); g.drawText (t, st.getX() + 12, st.getY(), st.getWidth() - 12, 16, Justification::centredLeft, true); st.translate (0, 16); };
         const bool dm = proc.getInt ("route", 0) != Mx400Processor::HostOut;
         dot (dm ? proc.outputOpen() : true, dm ? (proc.outputOpen() ? "MIDI out: " + proc.getStr ("outName") : "MIDI out: no port chosen") : "MIDI out: DAW output", C::mint());
         const auto uv = proc.unitView();
@@ -1176,7 +1199,7 @@ private:
     void paintSurroundPage (Graphics& g)
     {
         const auto a = routing.getBounds(); panelBox (g, a, "Surround mode");
-        g.setColour (C::text()); g.setFont (FontOptions (13.0f));
+        g.setColour (C::text()); g.setFont (textFont (13.0f));
         g.drawFittedText ("The MX400 is not in Surround now. Set it on the unit (System > System Config), then choose Surround at the top.\n\n"
                           "The unit has four surround outputs (L, R, Ls, Rs), one Surround Hall, and separate front and rear mix. It has no centre, LFE or trims per channel.",
                           a.reduced (13, 44), Justification::topLeft, 14);
@@ -1207,11 +1230,15 @@ Mx400Editor::Mx400Editor (Mx400Processor& p) : AudioProcessorEditor (&p), proc (
     border->setBorderThickness (BorderSize<int> (10));
     addAndMakeVisible (*border);
     setResizable (true, false);
-    setSize (kW, kH);
+    int w = (int) proc.apvts.state.getProperty ("winW", 0), most = 0;                       // as it was left
+    for (auto& d : Desktop::getInstance().getDisplays().displays) most = jmax (most, d.totalArea.getWidth());
+    if (most > kW / 2) w = jmin (w, most);
+    w = w < kW / 2 ? kW : jmin (w, kW * 2);
+    setSize (w, roundToInt (w * (double) kH / kW)); shownWidth = getWidth();
     tooltips.setMillisecondsBeforeTipAppears (proc.getBool ("hints", true) ? 900 : 100000000);
 }
 
-Mx400Editor::~Mx400Editor() { content.reset(); }
+Mx400Editor::~Mx400Editor() { if (getWidth() != shownWidth) proc.keepWidth (getWidth()); content.reset(); }
 void Mx400Editor::paint (Graphics& g) { g.fillAll (juce::Colour (0xff161638)); }
 void Mx400Editor::resized()
 {

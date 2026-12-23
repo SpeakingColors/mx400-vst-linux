@@ -263,13 +263,14 @@ void Mx400Processor::tapTempo (int e)
 }
 
 // ---- your setup: one small file with the ports, channels and wiring, so you only choose them once ----------
-static const char* const kSetupKeys[] = { "outId", "outName", "inId", "inName", "chA", "chB", "route", "rate", "thru", "hints", "recallOnLoad", "ioDirect", "ioOut", "ioIn", "ioTrip" };
+static const char* const kSetupKeys[] = { "outId", "outName", "inId", "inName", "chA", "chB", "route", "rate", "thru", "hints", "recallOnLoad", "ioDirect", "ioOut", "ioIn", "ioTrip", "winW" };
 void Mx400Processor::saveSetup()
 {
     juce::XmlElement x ("MX400SETUP");
     for (auto* k : kSetupKeys) if (apvts.state.hasProperty (k)) x.setAttribute (k, apvts.state.getProperty (k).toString());
     dataDir().createDirectory(); x.writeTo (setupFile());
 }
+void Mx400Processor::keepWidth (int w) { apvts.state.setProperty ("winW", w, nullptr); saveSetup(); }
 void Mx400Processor::loadSetup()
 {
     const auto x = juce::parseXML (setupFile()); if (x == nullptr || ! x->hasTagName ("MX400SETUP")) return;
@@ -556,10 +557,12 @@ void Mx400Processor::sendSysex (const Bytes& b)
 {
     if (testOut) testOut (b);
     else { const juce::ScopedLock sl (outLock); if (midiOut) midiOut->sendMessageNow (juce::MidiMessage (b.data(), (int) b.size())); }
-    ++sent;
-    const juce::ScopedLock sl (logLock);
-    log.push_back ("SysEx " + toHex (b, 12));
-    while (log.size() > 40) log.pop_front();
+    ++sent; note ("to MX400   ", b);
+}
+
+void Mx400Processor::note (const char* way, const Bytes& b)
+{
+    const juce::ScopedLock sl (logLock); log.push_back (way + toHex (b, 40)); while (log.size() > 120) log.pop_front();
 }
 
 void Mx400Processor::serviceLink()
@@ -593,9 +596,9 @@ void Mx400Processor::serviceLink()
             if (! ok) return;
             probesLeft = 0;
             for (int u = 0; u < reach.load(); ++u) link.readState (u, {});                      // how it wants to be spoken to
-            if (recallPending.exchange (false)) { recallToUnit(); return; }
+            if (recallPending.exchange (false)) { recallToUnit(); wantNames = true; return; }
             const bool follow = wrapperType == wrapperType_Standalone || ! restored.load();     // a saved project keeps its own settings until you ask
-            readCurrentPrograms (follow);
+            readCurrentPrograms (follow); wantNames = true;
             if (! follow) say ("Connected. The project's own settings are shown: Read loaded program follows the MX400 instead.");
         });
     }
@@ -608,8 +611,10 @@ void Mx400Processor::serviceLink()
     }
     if (rereadAt > 0 && ms >= rereadAt && ! exclusive && pushKnobsAt <= 0) { rereadAt = 0; const bool a = rereadApply; rereadApply = false; if (link.online()) readCurrentPrograms (a); }
 
+    if (wantNames && link.online() && ! exclusive && ! pingWait.load() && pingAt <= 0 && rereadAt <= 0 && pushKnobsAt <= 0) { wantNames = false; fetchNames (true); }          // the names of all programs, once
+
     const auto t = (uint64_t) ms;
-    for (auto& b : in) link.receive (b, t);
+    for (auto& b : in) { note ("from MX400 ", b); link.receive (b, t); }
     link.tick (t);
 }
 
@@ -657,18 +662,20 @@ void Mx400Processor::connectUnit() { post ([this] { link.reset(); linkUp = false
 void Mx400Processor::readUnit() { post ([this] { MX_NEEDS_LINK readCurrentPrograms (true); say ("Reading the loaded program..."); }); }
 void Mx400Processor::backupUnit() { post ([this] { MX_NEEDS_LINK runBackup ({}); }); }
 
-void Mx400Processor::fetchNames()
+void Mx400Processor::fetchNames (bool quiet)
 {
-    post ([this]
+    post ([this, quiet]
     {
+        if (quiet && (! link.online() || exclusive)) return;
         MX_NEEDS_LINK
-        say ("Reading the program names...");
+        if (! quiet) say ("Reading the program names...");
         for (int u = 0; u < reach.load(); ++u)
             for (int b = 0; b < 2; ++b)
-                link.readBankNames (u, b, [this, u, b] (bool ok, const std::vector<std::string>& n, const std::string& why)
+                link.readBankNames (u, b, [this, u, b, quiet] (bool ok, const std::vector<std::string>& n, const std::string& why)
                 {
-                    if (! ok) { say ("Could not read the names: " + juce::String (why), true); return; }
+                    if (! ok) { if (quiet) return; say ("Could not read the names: " + juce::String (why), true); return; }
                     { const juce::ScopedLock sl (viewLock); view.names[u][b] = n; }
+                    ++uiRev; if (quiet) return;
                     const juce::String who = reach.load() > 1 ? (u == 0 ? " (program A)" : " (program B)") : "";
                     say ((b == 0 ? "Factory names read" : "Factory and user names read") + who);
                 });

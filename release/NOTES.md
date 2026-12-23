@@ -1,6 +1,6 @@
-**MX400 Controller v0.2.1 (test build)**
+**MX400 Controller v0.2.2 (test build)**
 
-New in 0.2.1: a CLAP version next to the VST3, and the Windows installer is now installed and checked on every build.
+New in 0.2.2: the window opens in the size you left it, all text is bigger, program names are read by themselves and shown at the top, and Dual Stereo shows clearly whether you are on program A or B.
 
 Use a Lexicon MX400 almost like a plugin: control it both ways over USB, and send a return track through it.
 - Knobs show real values (ms, Hz, dB, BPM) and follow the unit's front panel.

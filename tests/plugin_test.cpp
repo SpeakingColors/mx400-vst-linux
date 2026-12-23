@@ -213,7 +213,8 @@ int main()
         p->setUnitEffect (1, 1137);
         CHECK (waitFor ([&] { const juce::ScopedLock sl (lock); return sim.edit.params[mx400::ParamId (2, mx400::prm::EffectType)] == 1137; }));
         CHECK (waitFor ([&] { return p->getStr (Mx400Processor::viewKey (mx400::stereoMap(), 1).toRawUTF8()) == "Large Plate"; }));
-        p->fetchNames(); CHECK (waitFor ([&] { return p->unitName (0, 1, 99) == "User 99" && p->unitName (0, 0, 1) == "Fact 1"; }));
+        CHECK (waitFor ([&] { return p->unitName (0, 1, 99) == "User 99" && p->unitName (0, 0, 1) == "Fact 1"; }));          // read by themselves
+        p->fetchNames(); CHECK (waitFor ([&] { return p->unitView().status.startsWith ("Factory and user names read"); }));
         p->storeProgram (0, 12, "Hoover Hall"); CHECK (waitFor ([&] { return p->unitView().failed; })); CHECK (sim.writes == 0);      // no backup yet: refused
         p->backupUnit(); CHECK (waitFor ([&] { return Mx400Processor::hasBackup() && ! p->unitView().busy; }));
         p->storeProgram (0, 12, "Hoover Hall"); CHECK (waitFor ([&] { return p->unitName (0, 1, 12) == "Hoover Hall"; }));
@@ -226,6 +227,7 @@ int main()
         p->restoreUnit (file); CHECK (waitFor ([&] { return p->unitView().status.startsWith ("Restored"); }));
         CHECK (sim.user[11].name == "User 12" && sim.user[98].name == "User 99" && Mx400Processor::backupDir().getNumberOfChildFiles (juce::File::findFiles, "*.syx") == 2);
         std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); pump (300);   // the window survives a live link
+        ed->setSize (1200, 752); ed.reset(); ed.reset (p->createEditor()); CHECK (ed->getWidth() == 1200);                // and comes back as it was left
         ed.reset(); p.reset();
     }
 

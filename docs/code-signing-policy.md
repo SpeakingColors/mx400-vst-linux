@@ -10,7 +10,7 @@ What you will see:
 ## Windows without the warning
 Your browser marks downloads as "from the internet", and Windows warns about marked files. Either:
 - right click the downloaded zip, choose Properties, tick **Unblock**, click OK, and only then extract it, or
-- download it in Terminal instead of the browser, which adds no mark: `curl.exe -L -o "$HOME\Downloads\MX400Controller.zip" https://github.com/SpeakingColors/mx400-vst-linux/releases/download/v0.2.1/MX400Controller-v0.2.1.zip`
+- download it in Terminal instead of the browser, which adds no mark: `curl.exe -L -o "$HOME\Downloads\MX400Controller.zip" https://github.com/SpeakingColors/mx400-vst-linux/releases/download/v0.2.2/MX400Controller-v0.2.2.zip`
 
 Only do this for files from the official release page.
 
