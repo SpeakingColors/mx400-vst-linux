@@ -76,7 +76,7 @@ jobs:
         run: |
           $setup = (Get-ChildItem Output\*.exe)[0].FullName
           Start-Process -Wait -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
-          $v = "$env:CommonProgramFiles\VST3\$env:PRODUCT.vst3\Contents\x86_64-win\$env:PRODUCT.vst3"; $c = "$env:CommonProgramFiles\CLAP\$env:PRODUCT.clap"; $e = "$env:ProgramFiles\Studio 87\$env:PRODUCT\$env:PRODUCT.exe"
+          $v = "$env:CommonProgramFiles\VST3\$env:PRODUCT.vst3\Contents\x86_64-win\$env:PRODUCT.vst3"; $c = "$env:CommonProgramFiles\CLAP\$env:PRODUCT.clap"; $e = "$env:ProgramFiles\Studio 87\MX400\$env:PRODUCT.exe"
           foreach ($f in $v, $c, $e) { if (-not (Test-Path $f) -or (Get-Item $f).Length -lt 1000000) { Write-Output "::error::missing after install: $f"; exit 1 }; Write-Output "$f $((Get-Item $f).Length)" }
           $info = Get-Content "$env:CommonProgramFiles\VST3\$env:PRODUCT.vst3\Contents\Resources\moduleinfo.json" -Raw; Write-Output $info
           $tag = "$env:TAGIN".TrimStart('v'); if ($tag -and $info -notmatch [regex]::Escape("`"Version`": `"$tag`"")) { Write-Output "::error::installed plugin is not version $tag"; exit 1 }
