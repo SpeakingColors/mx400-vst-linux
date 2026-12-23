@@ -3,7 +3,8 @@
 Status legend used in this file:
 - **documented**: printed in the manual named below. Nothing in this file is "captured" yet: the repo holds no capture from an owner's device.
 - **untested**: every row. No entry has been tried on a real MX400. Rows marked **(check)** are also ambiguous in the print.
-- Lexicon publishes no SysEx format and no value lists for the effect type and routing CCs. Those CCs are left raw (0 to 127); over USB the plugin picks effects and routing by name instead.
+- Lexicon publishes no SysEx format and no value lists for the effect type and routing CCs. Those CCs are left raw (0 to 127); over USB the plugin picks effects and routing by name instead, and sends exact values.
+- Compressor in Dual Stereo routing 1 to 4 is not in the printed map. The unit's own effect list has it, so the plugin assumes CC 14, 15 and 16 (21, 22 and 23 for the second effect) for its three controls: **(check)**.
 
 Verified on 2026-11-27 against a copy of the English MX400 User Guide, part number 18-0446V-D (64-page PDF, rendered and read page by page): the MIDI Implementation Chart (p. 45) and all four CC maps (pp. 46, 47, 48 and 49) match the tables in this file row by row, including the Dual Stereo overlap of CC 26, 27 and 28 and the Pong Delay "Tap Ratio" entry, which are printed that way in this edition. The copy came from a third-party site (allfordj.ru), not from Lexicon, because Lexicon's own site was not reachable; it is a mirror of the manufacturer's manual. The MIDI system menu text on pp. 33 and 34 was not re-read line by line. Nothing here has been tested on hardware.
 

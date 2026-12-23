@@ -1,6 +1,6 @@
 #pragma once
-// Parameter table of the MX400 controller. Every value is the raw MIDI value 0..127 that goes
-// on the wire: the manual does not print value ranges or enum encodings, so nothing is scaled.
+// Parameter table of the MX400 controller. Every control runs from 0 to 127, like the MIDI value. Knobs with a known scale
+// (core/Mx400Values.h) use the space between whole numbers too, so each step of the unit can be reached exactly.
 #include <string>
 #include <vector>
 
@@ -17,6 +17,7 @@ struct Info
     int program = 0;    // 0 = program A, 1 = program B (for routing and program parameters)
     Kind kind = Kind::Cc;
     int def = 0;
+    bool fine = false;  // moves in finer steps than MIDI
 };
 
 inline const std::vector<Info>& table()
@@ -36,7 +37,7 @@ inline const std::vector<Info>& table()
             {
                 Info p; p.id = "e" + std::to_string(e) + "_" + cc[i];
                 p.name = "Effect " + std::to_string(e) + " " + nm[i];
-                p.key = cc[i]; p.effect = e;
+                p.key = cc[i]; p.effect = e; p.fine = i < 2 || (i > 2 && i < 15);
                 v.push_back(p);
             }
             Info b; b.id = "e" + std::to_string(e) + "_bypass"; b.name = "Effect " + std::to_string(e) + " Bypass";

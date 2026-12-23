@@ -35,6 +35,8 @@ static void setP (Mx400Processor& p, const char* id, int v)
     prm->setValueNotifyingHost (prm->convertTo0to1 ((float) v));
 }
 
+static void setPf (Mx400Processor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); }
+
 static std::unique_ptr<Mx400Processor> make (int config = 1, int route = 1)
 {
     auto p = std::make_unique<Mx400Processor>();
@@ -49,6 +51,7 @@ static std::unique_ptr<Mx400Processor> make (int config = 1, int route = 1)
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
+    Mx400Processor::setupFile().deleteFile();
 
     {   // nothing is sent at start
         auto p = make();
@@ -184,8 +187,6 @@ int main()
         p->testConnect();
         CHECK (waitFor ([&] { return p->unitOnline(); }));
         CHECK (waitFor ([&] { return p->unitView().current[0] == "Edit Me"; }));
-        CHECK (p->getInt ("config", -1) == 1);                                           // in a DAW the project keeps its own settings until asked
-        p->readUnit();
         CHECK (waitFor ([&] { return p->getInt ("config", -1) == 0; }));                 // the unit is in Stereo
         CHECK (p->getInt ("routingA", 0) == 2);
         CHECK (p->getStr (Mx400Processor::viewKey (mx400::stereoMap(), 1).toRawUTF8()) == "Small Plate");
@@ -195,22 +196,89 @@ int main()
         { const juce::ScopedLock sl (lock); sim.turnOnPanel (3, mx400::prm::Bypass, 0); p->testReceive (sim.out.back()); sim.out.clear(); }
         CHECK (waitFor ([&] { return p->apvts.getRawParameterValue ("e2_bypass")->load() < 0.5f; }));
         CHECK (drain (*p).empty());
-        setP (*p, "e2_bypass", 1); { auto e = drain (*p); CHECK (e.size() == 1 && e[0].d1 == 40 && e[0].d2 == 127); }   // a real move still goes out
+        auto unit = [&] (int pos, int id) { const juce::ScopedLock sl (lock); return (int) sim.edit.params[mx400::ParamId (pos, id)]; };
+        setP (*p, "e2_bypass", 1); CHECK (waitFor ([&] { return unit (3, mx400::prm::Bypass) == 1; })); CHECK (drain (*p).empty());   // a real move goes out as an exact value, not as MIDI
+        // knobs in real units, both ways
+        auto say = [&] (const char* id) { return p->textFor (mxp::indexOf (id), p->apvts.getRawParameterValue (id)->load()); };
+        auto type = [&] (const char* id, const char* text) { setPf (*p, id, p->knobFor (mxp::indexOf (id), text, -1.0f)); };
+        type ("e2_p1", "140 bpm"); CHECK (waitFor ([&] { return unit (3, 1868) == 429; })); CHECK (say ("e2_p1") == "139.9BPM");
+        type ("e2_p2", "1/8d"); CHECK (waitFor ([&] { return unit (3, 1869) == 24; })); CHECK (say ("e2_p2") == "322ms 1/8D");
+        type ("e1_p1", "40ms"); CHECK (waitFor ([&] { return unit (2, 1929) == 40; })); CHECK (say ("e1_p1") == "40ms");
+        { const juce::ScopedLock sl (lock); sim.out.clear(); sim.turnOnPanel (2, 1929, 77); sim.turnOnPanel (3, 1863, 100); for (auto& a : sim.out) p->testReceive (a); sim.out.clear(); }
+        juce::Thread::sleep (520); { const juce::ScopedLock sl (lock); sim.turnOnPanel (2, 1929, 77); p->testReceive (sim.out.back()); sim.out.clear(); }
+        CHECK (waitFor ([&] { return say ("e1_p1") == "77ms" && say ("e2_p3") == "R-Hold"; })); CHECK (unit (2, 1929) == 77);
+        setP (*p, "a_bank", 1); setP (*p, "a_prog", 33); CHECK (waitFor ([&] { const juce::ScopedLock sl (lock); return sim.loadedBank == 1 && sim.loadedIndex == 32 && sim.edit.name == "User 33"; })); CHECK (waitFor ([&] { return p->unitView().current[0] == "User 33"; }));
+        { const juce::ScopedLock sl (lock); sim.loadedIndex = 49; sim.edit = sim.user[49]; p->testReceive (mx400::sxBuild ({ sim.dev, mx400::kFamily, sim.product, mx400::proc::Changed, { 0, 1, 49 } })); }
+        CHECK (waitFor ([&] { return std::lround (p->apvts.getRawParameterValue ("a_prog")->load()) == 50; })); CHECK (drain (*p).empty()); { const juce::ScopedLock sl (lock); CHECK (sim.loadedIndex == 49); }
         p->setUnitEffect (1, 1137);
         CHECK (waitFor ([&] { const juce::ScopedLock sl (lock); return sim.edit.params[mx400::ParamId (2, mx400::prm::EffectType)] == 1137; }));
         CHECK (waitFor ([&] { return p->getStr (Mx400Processor::viewKey (mx400::stereoMap(), 1).toRawUTF8()) == "Large Plate"; }));
-        p->fetchNames(); CHECK (waitFor ([&] { return p->unitName (1, 99) == "User 99" && p->unitName (0, 1) == "Fact 1"; }));
-        p->storeProgram (12, "Hoover Hall"); CHECK (waitFor ([&] { return p->unitView().failed; })); CHECK (sim.writes == 0);      // no backup yet: refused
+        p->fetchNames(); CHECK (waitFor ([&] { return p->unitName (0, 1, 99) == "User 99" && p->unitName (0, 0, 1) == "Fact 1"; }));
+        p->storeProgram (0, 12, "Hoover Hall"); CHECK (waitFor ([&] { return p->unitView().failed; })); CHECK (sim.writes == 0);      // no backup yet: refused
         p->backupUnit(); CHECK (waitFor ([&] { return Mx400Processor::hasBackup() && ! p->unitView().busy; }));
-        p->storeProgram (12, "Hoover Hall"); CHECK (waitFor ([&] { return p->unitName (1, 12) == "Hoover Hall"; }));
+        p->storeProgram (0, 12, "Hoover Hall"); CHECK (waitFor ([&] { return p->unitName (0, 1, 12) == "Hoover Hall"; }));
         CHECK (sim.user[11].name == "Hoover Hall" && sim.writes == 1);
         CHECK (Mx400Processor::dataDir().getChildFile ("replaced programs").getNumberOfChildFiles (juce::File::findFiles) == 1);
-        p->renameProgram (99, "Last One"); CHECK (waitFor ([&] { return p->unitName (1, 99) == "Last One"; }));
+        p->renameProgram (0, 99, "Last One"); CHECK (waitFor ([&] { return p->unitName (0, 1, 99) == "Last One"; }));
+        p->deleteProgram (0, 7); CHECK (waitFor ([&] { return p->unitName (0, 1, 7) == "Empty"; })); CHECK (sim.user[6].name == "Empty" && sim.user[6].params[mx400::ParamId (2, mx400::prm::Bypass)] == 1);
+        p->importProgram (0, 8, Mx400Processor::replacedDir().findChildFiles (juce::File::findFiles, false, "*User 7 *")[0]); CHECK (waitFor ([&] { return p->unitName (0, 1, 8) == "User 7"; })); CHECK (sim.user[7].params == SimMx400().user[6].params);
         const auto file = Mx400Processor::backupDir().findChildFiles (juce::File::findFiles, false, "*.syx")[0];
         p->restoreUnit (file); CHECK (waitFor ([&] { return p->unitView().status.startsWith ("Restored"); }));
         CHECK (sim.user[11].name == "User 12" && sim.user[98].name == "User 99" && Mx400Processor::backupDir().getNumberOfChildFiles (juce::File::findFiles, "*.syx") == 2);
         std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); pump (300);   // the window survives a live link
         ed.reset(); p.reset();
+    }
+
+    {   // Dual Stereo: two programs, two addresses, one plugin
+        auto p = make (1); SimMx400 a, b; a.product = b.product = 2; b.dev = 1; b.silentDump = true; for (auto& u : b.user) u.name = "B " + u.name; b.edit.name = "Side B"; b.edit.params[{ 1, mx400::prm::Routing }] = 1539;
+        for (auto* s : { &a, &b }) { s->edit.params = { { { 1, mx400::prm::Routing }, s == &a ? 1537u : 1539u }, { { 2, mx400::prm::EffectType }, 1118 }, { { 2, 1937 }, 60 }, { { 2, 1931 }, 40 }, { { 2, 1933 }, 5 }, { { 3, mx400::prm::EffectType }, 1033 }, { { 3, 1868 }, 500 }, { { 3, mx400::prm::Mix }, s == &a ? 11u : 22u } }; }
+        juce::CriticalSection lock; p->testOut = [&] (const mx400::Bytes& m) { std::deque<mx400::Bytes> o; { const juce::ScopedLock sl (lock); a.receive (m); b.receive (m); o = a.out; o.insert (o.end(), b.out.begin(), b.out.end()); a.out.clear(); b.out.clear(); } for (auto& x : o) p->testReceive (x); };
+        auto pump = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }; auto waitFor = [&] (std::function<bool()> f) { for (int i = 0; i < 400; ++i) { if (f()) return true; pump (20); } return false; };
+        p->testConnect(); CHECK (waitFor ([&] { return p->canReach (1) && p->unitView().current[1] == "Side B" && p->getInt ("routingB", 0) == 4; }));
+        CHECK (waitFor ([&] { return p->textFor (mxp::indexOf ("e4_mix"), p->apvts.getRawParameterValue ("e4_mix")->load()) == "22"; }));
+        setPf (*p, "e3_p1", p->knobFor (mxp::indexOf ("e3_p1"), "99ms", -1)); CHECK (waitFor ([&] { const juce::ScopedLock sl (lock); return b.edit.params[mx400::ParamId (2, 1937)] == 99; })); CHECK (a.edit.params[mx400::ParamId (2, 1937)] == 60);
+        p->fetchNames(); CHECK (waitFor ([&] { return p->unitName (1, 1, 99) == "B User 99" && p->unitName (0, 1, 99) == "User 99"; }));
+        p->storeProgram (1, 5, "B Hall"); CHECK (waitFor ([&] { return p->unitName (1, 1, 5) == "B Hall"; })); CHECK (b.user[4].name == "B Hall" && a.user[4].name == "User 5" && b.user[4].params == b.edit.params);
+        p->renameProgram (1, 6, "B Two"); CHECK (waitFor ([&] { return p->unitName (1, 1, 6) == "B Two"; })); CHECK (a.writes == 0);
+        // the project's whole sound goes back onto the unit when recall is on
+        p->setSetting ("recallOnLoad", true); juce::MemoryBlock st; p->getStateInformation (st);
+        { const juce::ScopedLock sl (lock); for (auto* s : { &a, &b }) { s->edit.params[{ 2, 1937 }] = 1; s->edit.params[{ 3, 1868 }] = 1; s->edit.params[{ 2, mx400::prm::EffectType }] = 1119; } }
+        auto q = make (1); q->testOut = p->testOut = [&] (const mx400::Bytes& m) { std::deque<mx400::Bytes> o; { const juce::ScopedLock sl (lock); a.receive (m); b.receive (m); o = a.out; o.insert (o.end(), b.out.begin(), b.out.end()); a.out.clear(); b.out.clear(); } for (auto& x : o) q->testReceive (x); };
+        p.reset(); q->testConnect(); q->setStateInformation (st.getData(), (int) st.getSize());
+        CHECK (waitFor ([&] { const juce::ScopedLock sl (lock); return b.edit.params[mx400::ParamId (2, 1937)] == 99 && a.edit.params[mx400::ParamId (2, 1937)] == 60 && a.edit.params[mx400::ParamId (3, 1868)] == 500 && a.edit.params[mx400::ParamId (2, mx400::prm::EffectType)] == 1118; }));
+        q->setSetting ("recallOnLoad", false); q.reset();
+    }
+    {   // projects from 0.1 (whole numbers) open with the same knob positions
+        auto p = make (0); juce::MemoryBlock st; p->getStateInformation (st); auto xml = juce::AudioProcessor::getXmlFromBinary (st.getData(), (int) st.getSize()); int set = 0;
+        for (auto* c : xml->getChildIterator()) if (c->getStringAttribute ("id") == "e1_p2") { c->setAttribute ("value", 73.0); ++set; } else if (c->getStringAttribute ("id").startsWith ("duck") || c->getStringAttribute ("id").startsWith ("sd_")) c->setAttribute ("id", "gone_" + c->getStringAttribute ("id"));
+        juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*xml, old); auto q = make (0); q->setStateInformation (old.getData(), (int) old.getSize()); CHECK (set == 1 && std::abs (q->apvts.getRawParameterValue ("e1_p2")->load() - 73.0f) < 1e-4f && q->apvts.getRawParameterValue ("duck_on")->load() < 0.5f);
+    }
+    {   // Dual Stereo projects from up to 0.1.2 did not open again once an effect was picked: they do now
+        auto p = make (1); p->setSetting (Mx400Processor::viewKey (mx400::dualStereoMap(), 1).toRawUTF8(), "Arena"); setP (*p, "e1_p2", 44); juce::MemoryBlock st; p->getStateInformation (st);
+        auto q = make (0); q->setStateInformation (st.getData(), (int) st.getSize()); CHECK (q->getInt ("config", 0) == 1 && q->effectTypeId (1) == 1129);
+        juce::String t = juce::String::fromUTF8 ((const char*) st.getData() + 8, (int) st.getSize() - 8).replace ("view_DualS_", "view_Dual S_"); juce::MemoryBlock old (st.getData(), 8); old.append (t.toRawUTF8(), t.getNumBytesAsUTF8() + 1);
+        auto o = make (0); o->setStateInformation (old.getData(), (int) old.getSize()); CHECK (o->getInt ("config", 0) == 1 && o->effectTypeId (1) == 1129 && std::abs (o->apvts.getRawParameterValue ("e1_p2")->load() - 44) < 0.01f);
+    }
+    {   // audio: untouched by default; Direct I/O sends out, brings back, and the ping sets the latency; the setup is remembered
+        auto p = make (0); p->prepareToPlay (48000, 480); juce::MidiBuffer mb; juce::AudioBuffer<float> b (2, 480); juce::Random rnd (3); for (int c = 0; c < 2; ++c) for (int i = 0; i < 480; ++i) b.setSample (c, i, rnd.nextFloat() - 0.5f); auto was = b; p->processBlock (b, mb); bool same = true; for (int c = 0; c < 2; ++c) for (int i = 0; i < 480; ++i) same = same && juce::exactlyEqual (b.getSample (c, i), was.getSample (c, i)); CHECK (same);
+        p->setDirect (true); CHECK (p->ioStatus().isNotEmpty()); p->processBlock (b, mb); CHECK (b.getMagnitude (0, 480) < 1e-9f);       // nothing chosen yet: silence, no crash
+        p->io.testStart (48000, 256, 48000, 480); std::vector<float> wire (2000, 0.0f); size_t w = 0; bool deaf = false;
+        double host = 0, dev = 0; auto run = [&] (double seconds) { const double until = host + seconds; float peak = 0; while (host < until) { if (host <= dev) { for (int i = 0; i < 480; ++i) for (int c = 0; c < 2; ++c) b.setSample (c, i, 0.0f); p->processBlock (b, mb); peak = juce::jmax (peak, b.getMagnitude (0, 480)); host += 0.01; juce::MessageManager::getInstance()->runDispatchLoopUntil (1); } else { juce::AudioBuffer<float> i (4, 256), o (4, 256); i.clear(); for (int k = 0; k < 256; ++k) { const size_t at = (w + (size_t) k) % wire.size(); i.setSample (0, k, wire[at]); i.setSample (1, k, wire[at]); } p->io.testCallback (i.getArrayOfReadPointers(), 4, o.getArrayOfWritePointers(), 4, 256); for (int k = 0; k < 256; ++k) { wire[w] = deaf ? 0.0f : o.getSample (0, k); w = (w + 1) % wire.size(); } dev += 256.0 / 48000; } } return peak; };
+        run (2.5); p->pingIo(); const float leak = run (4.0); CHECK (p->getLatencySamples() > 2000 && p->getLatencySamples() < 6000); CHECK (leak < 1e-6f); CHECK (p->ioStatus().startsWith ("measured")); std::printf ("  direct I/O: %d samples, %s\n", p->getLatencySamples(), p->ioStatus().toRawUTF8());
+        p->apvts.state.setProperty ("ioOut", "T|ADAT (5+6) (X)|0", nullptr); p->saveSetup(); p->setSetting ("chA", 7); auto q = make (0); CHECK (q->getStr ("ioOut") == "T|ADAT (5+6) (X)|0" && q->getInt ("chA", 1) == 7 && q->directMode()); q.reset();
+        // the search order: matching pairs first, never the speakers
+        std::vector<DirectIo::Entry> outs, ins; for (auto n : { "ADAT (1+2) (X)", "Speakers A (X)", "ADAT (3+4) (X)", "TV (HDMI)" }) outs.push_back ({ juce::String ("T|") + n + "|0", n }); for (auto n : { "ADAT (3+4) (X)", "ADAT (7+8) (X)", "Microphone (Y)" }) ins.push_back ({ juce::String ("T|") + n + "|0", n });
+        const auto order = Mx400Processor::huntOrder (outs, ins); CHECK (order.size() == 4 && order[0].first == "T|ADAT (3+4) (X)|0" && order[0].second == order[0].first); for (auto& o : order) CHECK (! o.first.contains ("Speakers") && ! o.first.contains ("TV"));
+        p->testIoOpen = [&] (const juce::String& o, const juce::String& i) { p->io.testStart (48000, 256, 48000, 480); deaf = ! (o == "T|ADAT (3+4) (X)|0" && i == "T|ADAT (7+8) (X)|0"); return true; };
+        p->testFind (order); double t0 = juce::Time::getMillisecondCounterHiRes(); while (p->finding() && juce::Time::getMillisecondCounterHiRes() - t0 < 40000) run (0.2);
+        CHECK (p->getStr ("ioOut") == "T|ADAT (3+4) (X)|0" && p->getStr ("ioIn") == "T|ADAT (7+8) (X)|0" && p->ioStatus().startsWith ("found")); std::printf ("  search: %s\n", p->ioStatus().toRawUTF8());
+        p->setDirect (false); CHECK (p->getLatencySamples() == 0); Mx400Processor::setupFile().deleteFile();
+    }
+    {   // the ducker works on the return, in time with the DAW
+        struct Head : juce::AudioPlayHead { double ppq = 0; juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setIsPlaying (true); i.setPpqPosition (ppq); i.setBpm (120.0); return i; } } head;
+        auto p = make (0); p->prepareToPlay (48000, 480); p->setPlayHead (&head); setP (*p, "duck_on", 1); juce::MidiBuffer mb; float low = 1, top = 0;
+        for (int k = 0; k < 200; ++k) { juce::AudioBuffer<float> b (2, 480); for (int c = 0; c < 2; ++c) juce::FloatVectorOperations::fill (b.getWritePointer (c), 0.5f, 480); p->processBlock (b, mb); head.ppq += 0.02; if (k > 60) { const auto r = b.findMinMax (0, 0, 480); low = juce::jmin (low, r.getStart()); top = juce::jmax (top, r.getEnd()); } }
+        CHECK (low < 0.16f && top > 0.49f);
     }
 
     std::printf ("%d checks, %d failed\n", checks, fails);

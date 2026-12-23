@@ -53,6 +53,17 @@ int main()
         auto cut = file; cut.pop_back(); bool said = false; const int before = r.sim.restored; r.link.restore(cut, {}, [&] (bool ok, const std::string&) { said = ! ok; }); r.run(); CHECK(said && r.sim.restored == before);
         auto hurt = file; hurt[50][8] ^= 1; said = false; r.link.restore(hurt, {}, [&] (bool ok, const std::string&) { said = ! ok; }); r.run(); CHECK(said && r.sim.restored == before);
     }
+    {   // one program: out, emptied, and back from its file; state, load; a dump that ends by count
+        Rig r; r.connect(); ProgramData old; r.link.readProgram(0, kBankUser, 20, [&] (bool ok, const ProgramData& p, const std::string&) { if (ok) old = p; }); r.run(); CHECK(old.name == "User 21" && old.raw.size() == 3);
+        std::string res; r.link.writeProgram(0, 20, emptied(old), [&] (bool ok, const std::string& s) { res = ok ? s : "FAIL " + s; }); r.run(); CHECK(res == "Empty" && r.sim.user[20].name == "Empty" && r.sim.user[20].params[{ 2, prm::Bypass }] == 1);
+        ProgramData file; int product = 0; CHECK(readProgramFile(splitSyx(joinSyx(old.raw)), file, product) && product == 3 && file.name == "User 21" && file.params == old.params);
+        r.link.writeProgram(0, 20, file, [&] (bool ok, const std::string& s) { res = ok ? s : "FAIL " + s; }); r.run(); CHECK(res == "User 21" && r.sim.user[20].params == old.params && r.sim.user[19].name == "User 20" && r.sim.user[21].name == "User 22");
+        CHECK(! readProgramFile({ old.raw[0], old.raw[2] }, file, product) && ! readProgramFile({ old.raw[1], old.raw[0], old.raw[2] }, file, product));
+        UnitState st; r.link.readState(0, [&] (bool ok, const UnitState& s) { if (ok) st = s; }); r.run(); CHECK(st.major == 1 && st.minor == 12 && st.protocol == 1 && st.bank == 1 && st.index == 4);
+        bool ok = false; r.link.load(0, 0, 77, [&] (bool o, const std::string&) { ok = o; }); r.run(); CHECK(ok && r.sim.edit.name == "Fact 78" && r.sim.loadedIndex == 77 && r.sim.writes == 0);
+        r.sim.dumpEnd = false; ok = false; std::vector<Bytes> f; r.link.backup(0, {}, [&] (bool o, const std::vector<Bytes>& v, const std::string&) { ok = o; f = v; }); r.run(); CHECK(ok && f.size() == 298 && checkBackup(f).programs == 99);
+        Rig o; o.sim.oldProtocol = true; o.connect(); o.link.readState(0, {}); o.run(); o.link.load(0, 1, 3, [&] (bool x, const std::string&) { ok = x; }); o.run(); CHECK(ok && o.sim.loadedIndex == 3);
+    }
     {   // failures are reported, never called a success
         Rig r; r.connect(); r.sim.readOnly = true; std::string why; bool ok = true; r.link.store(0, 1, "X", [&] (bool o, const std::string& s) { ok = o; why = s; }); r.run(); CHECK(! ok && why.find("failed") != std::string::npos);
         ok = true; r.link.store(0, 99, "X", [&] (bool o, const std::string&) { ok = o; }); r.run(); CHECK(! ok);

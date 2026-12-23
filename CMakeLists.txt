@@ -27,6 +27,15 @@ if(MX400_BUILD_PLUGIN)
   FetchContent_Declare(cat_ui GIT_REPOSITORY https://github.com/SpeakingColors/cat-ui GIT_TAG 66e91c060d651273eaf3ee9802c4916f0fd1e6da)
   FetchContent_MakeAvailable(cat_ui)
 
+  # JACK lets Direct I/O use any PipeWire channel on Linux. It is looked up when the plugin runs, so nobody has to install it.
+  if(UNIX AND NOT APPLE)
+    include(CheckIncludeFile)
+    check_include_file(jack/jack.h MX400_HAVE_JACK)
+    if(MX400_HAVE_JACK)
+      add_compile_definitions(JUCE_JACK=1)
+    endif()
+  endif()
+
   juce_add_plugin(MX400Controller
     COMPANY_NAME "Studio 87"
     BUNDLE_ID "com.studio87.mx400controller"

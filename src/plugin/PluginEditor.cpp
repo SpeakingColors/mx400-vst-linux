@@ -104,8 +104,16 @@ static void panelBox (Graphics& g, Rectangle<int> r, const String& title)
 }
 
 // ---- knob with value chip and label -------------------------------------------------------------
+// The chip shows the real value. Double click it to type one ("140 bpm", "2.5s", "1/8d"). The wheel moves one step at a time.
 class KnobCell : public Component, public SettableTooltipClient
 {
+    struct Knob : Slider
+    {
+        std::function<bool (int)> onStep;
+        void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override { const float d = std::abs (w.deltaY) > std::abs (w.deltaX) ? w.deltaY : -w.deltaX; if (std::abs (d) < 1.0e-6f || ! isEnabled()) return;
+            if (! (onStep && onStep ((d > 0 ? 1 : -1) * (e.mods.isShiftDown() ? 10 : 1)))) Slider::mouseWheelMove (e, w);
+        }
+    };
 public:
     explicit KnobCell (Mx400Processor& p) : proc (p)
     {
@@ -113,37 +121,64 @@ public:
         slider.setSliderStyle (Slider::RotaryVerticalDrag);
         slider.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
         slider.setRotaryParameters (MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
-        slider.setMouseDragSensitivity (180);
+        slider.setMouseDragSensitivity (220);
         slider.setScrollWheelEnabled (true);
-        slider.onValueChange = [this] { repaint(); };
+        slider.onValueChange = [this] { tick(); };
+        slider.onStep = [this] (int by)
+        {
+            if (index < 0) return false;
+            const auto b = proc.bound (index);
+            if (b.scale == nullptr) return false;
+            set (knobOf (*b.scale, stepOf (*b.scale, (float) slider.getValue()) + by)); return true;
+        };
+        addChildComponent (edit); edit.setJustification (Justification::centred); edit.setFont (FontOptions (12.0f)); edit.setSelectAllWhenFocused (true);
+        edit.onReturnKey = [this] { finishEdit (true); }; edit.onEscapeKey = [this] { finishEdit (false); }; edit.onFocusLost = [this] { finishEdit (false); };
         setVisible (false);
     }
-    void bind (const String& labelText, const String& paramId, const String& tip, bool isToggleValue = false)
+    void bind (const String& labelText, const String& paramId, const String& tip)
     {
-        att.reset();
-        label = labelText; toggleValue = isToggleValue;
-        if (auto* prm = proc.apvts.getParameter (paramId))
-            att = std::make_unique<SliderParameterAttachment> (*prm, slider, nullptr);
+        att.reset(); edit.setVisible (false);
+        label = labelText; index = mxp::indexOf (paramId.toStdString()); prm = proc.apvts.getParameter (paramId);
+        if (prm != nullptr) att = std::make_unique<SliderParameterAttachment> (*prm, slider, nullptr);
         slider.setTooltip (tip); setTooltip (tip);
-        setVisible (true); repaint();
+        setVisible (true); shown = {}; tick(); repaint();
     }
-    void unbind() { att.reset(); setVisible (false); }
+    void unbind() { att.reset(); prm = nullptr; index = -1; setVisible (false); }
+    void tick()
+    {
+        if (prm == nullptr) return;
+        const String t = index >= 0 ? proc.textFor (index, (float) slider.getValue()) : prm->getCurrentValueAsText();
+        if (t != shown) { shown = t; repaint(); }
+    }
     void paint (Graphics& g) override
     {
-        auto r = getLocalBounds();
-        auto chip = r.removeFromTop (16).withSizeKeepingCentre (62, 16);
+        auto chip = chipArea();
         g.setColour (C::graph()); g.fillRoundedRectangle (chip.toFloat(), 3.0f);
         g.setColour (C::sky()); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 12.0f, Font::plain));
-        g.drawText (String ((int) std::lround (slider.getValue())), chip, Justification::centred);
-        g.setColour (C::text()); g.setFont (FontOptions (12.5f));
-        g.drawText (label, getLocalBounds().removeFromBottom (18), Justification::centred, true);
+        g.drawFittedText (shown, chip.reduced (2, 0), Justification::centred, 1, 0.7f);
+        g.setColour (C::text()); g.setFont (FontOptions (12.0f));
+        g.drawFittedText (label, getLocalBounds().removeFromBottom (15), Justification::centred, 1, 0.75f);
     }
-    void resized() override { slider.setBounds (getLocalBounds().withTrimmedTop (17).withTrimmedBottom (18).reduced (14, 0)); }
+    void mouseDoubleClick (const MouseEvent& e) override { if (prm != nullptr && chipArea().expanded (0, 2).contains (e.getPosition())) { edit.setBounds (chipArea().expanded (0, 2)); edit.setText (shown, false); edit.setVisible (true); edit.grabKeyboardFocus(); edit.selectAll(); } }
+    void resized() override { auto r = getLocalBounds().withTrimmedTop (18).withTrimmedBottom (16); slider.setBounds (r.withSizeKeepingCentre (jmin (r.getWidth(), r.getHeight() + 6), r.getHeight())); }
 private:
+    Rectangle<int> chipArea() const { return getLocalBounds().removeFromTop (17).withSizeKeepingCentre (jmin (getWidth() - 2, 84), 17); }
+    void set (float v) { if (prm == nullptr) return; prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
+    void finishEdit (bool use)
+    {
+        if (! edit.isVisible()) return;
+        edit.setVisible (false);
+        if (! use) return;
+        const auto t = edit.getText().trim();
+        if (t.isEmpty()) return;
+        if (index >= 0) set (proc.knobFor (index, t, (float) slider.getValue()));
+        else { double v = t.getDoubleValue(); if (t.containsIgnoreCase ("k")) v *= 1000.0; const auto r = prm->getNormalisableRange(); set (jlimit (r.start, r.end, (float) v)); }
+    }
     Mx400Processor& proc;
-    Slider slider;
+    Knob slider; TextEditor edit;
     std::unique_ptr<SliderParameterAttachment> att;
-    String label; bool toggleValue = false;
+    RangedAudioParameter* prm = nullptr; int index = -1;
+    String label, shown;
 };
 
 static String paramKey (const String& key)
@@ -155,81 +190,99 @@ static String paramKey (const String& key)
 
 static String tipFor (const Control& c, const Map& m)
 {
-    String t = String (c.label) + "  (MIDI CC " + String (c.cc) + ", sends the raw value 0 to 127).";
-    for (const auto& o : printedOverlaps (m)) if (o.cc == c.cc) { t += "\nThe manual prints CC " + String (c.cc) + " for two controls in this map: verify on the unit."; break; }
-    if (c.key == "effectType") t += "\nThe manual does not print which value selects which effect: raw value, use with care.";
-    if (c.key == "routing") t += "\nThe manual does not print which value selects which routing: raw value.";
-    return t;
+    String t (c.label);
+    if (c.fixed || c.key == "tempo")
+    {
+        t += "  (MIDI CC " + String (c.cc) + ", raw value 0 to 127).";
+        for (const auto& o : printedOverlaps (m)) if (o.cc == c.cc) { t += "\nThe manual prints CC " + String (c.cc) + " for two controls in this map: check on the unit."; break; }
+        return t;
+    }
+    if (c.cc < 0) return t + ". This one needs the two-way link: the manual lists no MIDI CC for it.";
+    return t + ". Double click the value to type one, turn the mouse wheel for single steps (Shift: ten).\nConnected over USB the exact value is sent. Without that, MIDI CC " + String (c.cc) + " goes out and the unit rounds it.";
 }
 
-// ---- small live picture of what the effect does (shape follows the knobs, scale is not calibrated) ----
+static void axisText (Graphics& g, const String& s, float x, float y, Justification j = Justification::centred) { g.setColour (C::muted()); g.setFont (FontOptions (9.5f)); g.drawText (s, Rectangle<float> (x - 30, y, 60, 11), j); }
+
+// ---- live picture of what the effect does, drawn from the real values ----
 class GraphView : public Component
 {
 public:
-    GraphView (Mx400Processor& p, int effect) : proc (p), e (effect)
-    {
-        for (const char* k : { "p1", "p2", "p3", "p4", "x7", "x8" })
-            vals[k] = proc.apvts.getRawParameterValue ("e" + String (e) + "_" + k);
-    }
-    void setFamily (const String& g, const String& n) { group = g; name = n; repaint(); }
+    GraphView (Mx400Processor& p, int effect) : proc (p), e (effect) {}
+    void setFamily (const String& g, const String& n) { group = g; name = n; last = {}; repaint(); }
+    void tick() { String k; for (const char* key : kKnobKeys) k << String (proc.apvts.getRawParameterValue ("e" + String (e) + "_" + key)->load(), 3) << ","; k << proc.effectTypeId (e); if (k != last) { last = k; repaint(); } }
     void paint (Graphics& g) override
     {
         auto r = getLocalBounds().toFloat();
         g.setColour (C::graph()); g.fillRoundedRectangle (r, 4.0f);
-        g.setColour (C::line()); for (int i = 1; i < 4; ++i) g.drawHorizontalLine ((int) (r.getHeight() * i / 4), 0.0f, r.getWidth());
-        const auto a = r.reduced (8.0f, 10.0f);
-        auto v = [this] (const char* k) { return jlimit (0.0f, 1.0f, vals[k]->load() / 127.0f); };
+        const auto a = r.reduced (26.0f, 5.0f).withTrimmedBottom (9.0f);
+        const auto ctx = proc.context (e); const auto ids = effectParams (proc.effectTypeId (e));
+        auto step = [&] (std::initializer_list<int> want) { for (size_t i = 0; i < ids.size(); ++i) for (int w : want) if (ids[i] == w) return stepOf (*scaleOf (w), proc.apvts.getRawParameterValue ("e" + String (e) + "_" + kKnobKeys[i])->load()); return -1; };
+        auto num = [&] (std::initializer_list<int> want, double def) { const int s = step (want); if (s < 0) return def; for (int w : want) for (int id : ids) if (id == w) return numberAt (*scaleOf (w), s); return def; };
+        auto timeAxis = [&] (double total) { const double steps[] = { 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000 }; double st = 10000; for (double q : steps) if (total / q <= 7) { st = q; break; } for (double t = 0; t <= total + 0.1; t += st) { const float x = a.getX() + (float) (t / total) * a.getWidth(); g.setColour (C::line()); g.drawVerticalLine ((int) x, a.getY(), a.getBottom()); if (t > 0) axisText (g, st < 1000 && total < 1500 ? String ((int) t) + "ms" : String (t / 1000.0, st < 1000 ? 2 : 0) + "s", x, a.getBottom() + 1); } };
+        auto dbLine = [&] (double db, double y01) { const float y = a.getY() + (float) y01 * a.getHeight(); g.setColour (C::line()); g.drawHorizontalLine ((int) y, a.getX(), a.getRight()); axisText (g, String (db, 0), a.getX() - 13, y - 5); };
         Path p;
         if (group == "Reverb")
         {
-            const float pre = v ("p1") * 0.25f, tau = 0.12f + v ("p2") * 0.7f;
-            p.startNewSubPath (a.getX(), a.getBottom());
-            const float x0 = a.getX() + pre * a.getWidth();
-            p.lineTo (x0, a.getBottom()); p.lineTo (x0, a.getY());
-            for (int i = 0; i <= 80; ++i) { const float t = (float) i / 80.0f; p.lineTo (x0 + t * (a.getRight() - x0), a.getBottom() - (a.getHeight()) * std::exp (-t / tau) * (1.0f - t * 0.1f)); }
-            g.setColour (C::sky().withAlpha (0.25f)); { Path f (p); f.lineTo (a.getRight(), a.getBottom()); f.closeSubPath(); g.fillPath (f); }
-            g.setColour (C::sky()); g.strokePath (p, PathStrokeType (1.6f));
-            const int ticks = 3 + (int) (v ("x7") * 6.0f + v ("p3") * 3.0f);
-            g.setColour (C::amber());
-            for (int i = 0; i < ticks; ++i) { const float x = x0 + (i + 1) * (a.getWidth() * 0.15f) / (float) ticks; g.fillRect (x, a.getBottom() - a.getHeight() * (0.55f - 0.04f * i), 2.0f, a.getHeight() * (0.55f - 0.04f * i)); }
+            const double pre = num ({ 1929, 1937 }, 0); const int rtStep = step ({ 1931, 1956 }), type = proc.effectTypeId (e); const bool shaped = step ({ 1932 }) >= 0, reverse = type == 1131;
+            const double rt = rtStep >= 0 ? reverbMs (rtStep, ctx) : shaped ? num ({ 1932 }, 500) : 250.0 * num ({ 1953 }, 8) / 8.0, total = jmax (100.0, pre + rt * (shaped ? 1.25 : 1.05));
+            timeAxis (total); for (int d = 0; d <= 60; d += 20) dbLine (-d, d / 60.0);
+            auto X = [&] (double t) { return a.getX() + (float) (t / total) * a.getWidth(); }; auto Y = [&] (double db) { return a.getY() + (float) jlimit (0.0, 1.0, -db / 60.0) * a.getHeight(); };
+            p.startNewSubPath (X (pre), a.getBottom());
+            if (shaped) { p.lineTo (X (pre), Y (reverse ? -40 : -3)); p.lineTo (X (pre + rt), Y (reverse ? 0 : -6)); p.lineTo (X (pre + rt), a.getBottom()); }
+            else { p.lineTo (X (pre), Y (0)); p.lineTo (X (pre + rt), Y (-60)); }
+            { Path f (p); f.closeSubPath(); g.setColour (C::sky().withAlpha (0.22f)); g.fillPath (f); } g.setColour (C::sky()); g.strokePath (p, PathStrokeType (1.8f));
+            if (const int er = step ({ 1944, 1945, 1947 }); er >= 0) { const double t = num ({ 1944, 1945, 1947 }, 1), lv = std::abs (num ({ 1946, 1948 }, 0)); if (lv > 0) { g.setColour (C::amber()); const float y = Y (20.0 * std::log10 (lv / 99.0)); g.fillRect (X (pre + t) - 1.5f, y, 3.0f, a.getBottom() - y); } }
         }
         else if (group == "Delay")
         {
-            const float step = 22.0f + v ("p2") * (a.getWidth() / 5.0f), fb = 0.2f + 0.75f * v ("p3");
-            float amp = 1.0f;
-            for (float x = a.getX() + 4.0f; x < a.getRight() && amp > 0.03f; x += step, amp *= fb)
-            { g.setColour (x == a.getX() + 4.0f ? Colours::white : C::sky()); g.fillRect (x, a.getBottom() - a.getHeight() * amp, 3.0f, a.getHeight() * amp); }
+            const double gap = ctx.tempoMs * delayCoef (jmax (0, step ({ 1869 }))), fb = jmin (0.99, num ({ 1863 }, 0) / 99.0); const bool hold = step ({ 1863 }) == 100; const double g1 = gap > 0 ? jmin (gap, step ({ 1868 }) >= 0 ? 5000.0 : 2500.0) : 0, total = jmax (100.0, g1 * 6.5);
+            timeAxis (total); for (int d = 0; d <= 60; d += 20) dbLine (-d, d / 60.0);
+            double amp = 1; auto bar = [&] (double t, double v, Colour c) { const double db = 20 * std::log10 (jmax (1e-4, v)); if (db < -60 || t > total) return; const float x = a.getX() + (float) (t / total) * a.getWidth(), y = a.getY() + (float) (-db / 60) * a.getHeight(); g.setColour (c); g.fillRect (x - 1.5f, y, 3.0f, a.getBottom() - y); };
+            bar (0, 1, Colours::white);
+            for (int i = 1; i < 8 && g1 > 0; ++i) { if (step ({ 1881 }) >= 0) { bar (g1 * (i - 1) + g1 * num ({ 1881 }, 100) / 100, amp * num ({ 1882 }, 0) / 99, C::sky()); bar (g1 * (i - 1) + g1 * num ({ 1884 }, 100) / 100, amp * num ({ 1885 }, 0) / 99, C::mint()); } else bar (g1 * i, amp, C::sky()); amp *= hold ? 1.0 : fb; }
         }
         else if (group == "Modulation")
         {
-            const float cyc = 1.0f + v ("p1") * 7.0f, amp = 0.15f + 0.85f * v ("p2");
-            for (int i = 0; i <= 160; ++i) { const float t = (float) i / 160.0f; const float y = a.getCentreY() - std::sin (t * cyc * MathConstants<float>::twoPi) * amp * a.getHeight() * 0.5f; if (i == 0) p.startNewSubPath (a.getX(), y); else p.lineTo (a.getX() + t * a.getWidth(), y); }
-            g.setColour (C::mint()); g.strokePath (p, PathStrokeType (1.6f));
+            const bool hz = step ({ 843, 907, 969, 1159, 1288 }) >= 0; const double f = hz ? num ({ 843, 907, 969, 1159, 1288 }, 1) : 0.2 + num ({ 837, 902, 962, 1156, 1346, 1284 }, 30) / 99.0 * 5.0, d = num ({ 838, 903, 963, 1155, 1285, 1350 }, 60) / 99.0; const double secs = 2.0;
+            const int wave = jmax (0, step ({ 910, 972, 1160 })), wave2 = step ({ 846, 1289 }); const int w = wave2 >= 0 ? wave2 : step ({ 910, 972, 1160 }) < 0 ? 1 : wave; const double ph = num ({ 911, 1161, 1290 }, 0) / 360.0;
+            if (hz) timeAxis (secs * 1000);
+            auto lfo = [w] (double x) { const double q = x - std::floor (x), tri = 4 * std::abs (q - 0.5) - 1; if (w == 0) return -tri; if (w == 2) return std::round (-tri * 4) / 4; if (w == 3) { const auto k = (uint32_t) std::floor (x * 2 + 9) * 2654435761u; return (double) ((k >> 12) & 1023) / 511.5 - 1; } return std::sin (q * MathConstants<double>::twoPi); };
+            for (int side = 1; side >= 0; --side) { if (side == 1 && ph <= 0) continue; Path q; for (int i = 0; i <= 400; ++i) { const double t = i / 400.0; const float x = a.getX() + (float) t * a.getWidth(), y = a.getCentreY() - (float) (lfo (t * secs * f + (side ? ph : 0)) * jmax (0.04, d)) * a.getHeight() * 0.46f; if (i == 0) q.startNewSubPath (x, y); else q.lineTo (x, y); } g.setColour (side ? C::amber().withAlpha (0.8f) : C::mint()); g.strokePath (q, PathStrokeType (1.6f)); }
         }
         else
         {
-            const float thr = 0.2f + 0.7f * v ("p2"), ratio = 1.0f + v ("p1") * 9.0f;
-            p.startNewSubPath (a.getX(), a.getBottom());
-            for (int i = 1; i <= 100; ++i) { const float x = (float) i / 100.0f; const float y = x < thr ? x : thr + (x - thr) / ratio; p.lineTo (a.getX() + x * a.getWidth(), a.getBottom() - y * a.getHeight()); }
-            g.setColour (C::amber()); g.strokePath (p, PathStrokeType (1.6f));
+            const double ratios[] = { 1.2, 1.5, 1.8, 2, 2.5, 3, 4, 5, 8, 10, 20, 1000 }; const double ratio = ratios[jlimit (0, 11, jmax (0, step ({ 195, 3074 })))];
+            if (step ({ 3075 }) >= 0)
+            {
+                const double fc = num ({ 3075 }, 4) * 1000, bw[] = { 4, 8, 12, 16, 20, 24 }; const double q = 1.4427 * bw[jlimit (0, 5, jmax (0, step ({ 3076 })))];
+                auto X = [&] (double f) { return a.getX() + (float) (std::log (f / 1000.0) / std::log (20.0)) * a.getWidth(); };
+                for (double f : { 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 }) { g.setColour (C::line()); g.drawVerticalLine ((int) X (f), a.getY(), a.getBottom()); axisText (g, String (f / 1000, 0) + "k", X (f), a.getBottom() + 1); }
+                for (int d = 0; d <= 18; d += 6) dbLine (-d, d / 18.0);
+                for (int i = 0; i <= 600; ++i) { const double f = 1000 * std::pow (20.0, i / 600.0), z = q * (f / fc - fc / f), dip = 12.0 * (1 - 1 / ratio) / (1 + z * z); const float x = X (f), y = a.getY() + (float) (dip / 18) * a.getHeight(); if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y); }
+            }
+            else
+            {
+                const double thr = num ({ 202 }, -20), gain = num ({ 203 }, 0); const bool soft = step ({ 206 }) == 0;
+                auto X = [&] (double db) { return a.getX() + (float) ((db + 70) / 70) * a.getWidth(); }; auto Y = [&] (double db) { return a.getY() + (float) jlimit (0.0, 1.0, (12 - db) / 82) * a.getHeight(); };
+                for (int d = -60; d <= 0; d += 20) { g.setColour (C::line()); g.drawVerticalLine ((int) X (d), a.getY(), a.getBottom()); axisText (g, String (d) + "dB", X (d), a.getBottom() + 1); dbLine (d, (12.0 - d) / 82); }
+                for (int i = 0; i <= 140; ++i) { const double x = -70 + i * 0.5, over = x - thr, y = (soft && std::abs (over) < 5 ? x + (1 / ratio - 1) * (over + 5) * (over + 5) / 20 : over > 0 ? thr + over / ratio : x) + gain; if (i == 0) p.startNewSubPath (X (x), Y (y)); else p.lineTo (X (x), Y (y)); }
+            }
+            g.setColour (C::amber()); g.strokePath (p, PathStrokeType (1.8f));
         }
-        g.setColour (C::muted()); g.setFont (FontOptions (10.0f));
-        g.drawText ("illustration: follows the knobs, scale not calibrated", getLocalBounds().reduced (6, 2), Justification::bottomRight);
     }
 private:
     Mx400Processor& proc; int e;
-    std::map<String, std::atomic<float>*> vals;
-    String group, name;
+    String group, name, last;
 };
 
-// ---- one effect: header, picture, up to 12 knobs, advanced (raw) strip -------------------------
+// ---- one effect: list, tempo, bypass, picture, up to 12 knobs ------------------------------------
 class EffectPanel : public Component
 {
 public:
-    EffectPanel (Mx400Processor& p, int effectNumber, bool surroundOnly, std::function<void()> changed)
-        : proc (p), e (effectNumber), forceSurround (surroundOnly), onChanged (std::move (changed)), graph (p, effectNumber)
+    EffectPanel (Mx400Processor& p, int effectNumber, bool surroundOnly)
+        : graph (p, effectNumber), proc (p), e (effectNumber), forceSurround (surroundOnly)
     {
-        addAndMakeVisible (fxBox); addAndMakeVisible (bypass); addAndMakeVisible (graph);
+        addAndMakeVisible (fxBox); addAndMakeVisible (tempo); addAndMakeVisible (bypass); addAndMakeVisible (graph);
         fxBox.onChange = [this]
         {
             if (updating) return;
@@ -238,124 +291,216 @@ public:
             if (isPositiveAndBelow (i, (int) types.size())) proc.setUnitEffect (e, types[(size_t) i].id);
             rebuild();
         };
+        tempo.setButtonText ("Tempo"); tempo.setTooltip ("Tap tempo: click in time with the music, the Tempo knob follows. Without the two-way link the taps go to the MX400 as MIDI.");
+        tempo.onClick = [this] { proc.tapTempo (e); };
         bypass.setButtonText ("Bypass");
-        bypass.setTooltip ("Bypass this effect. What it does depends on the unit's System > Bypass Select (Dry, Mute, Input Dry or Input Mute). The manual does not print the on/off values: the plugin sends 127 for on and 0 for off (usual MIDI convention), verify on the unit.");
+        bypass.setTooltip ("Bypass this effect. What you hear then depends on the unit's System > Bypass Select (Dry, Mute, Input Dry or Input Mute).");
         for (int i = 0; i < 12; ++i) { main.push_back (std::make_unique<KnobCell> (p)); addAndMakeVisible (*main.back()); }
-        for (int i = 0; i < 5; ++i)  { adv.push_back (std::make_unique<KnobCell> (p)); addAndMakeVisible (*adv.back()); }
-        fxBox.setTooltip ("The effect in this slot. Connected over USB: choosing one loads it on the MX400. Without the two-way link it only changes the knob names and the CC map, so pick what the unit shows.");
+        fxBox.setTooltip ("The effect in this slot. Connected over USB: choosing one loads it on the MX400. Without the two-way link it only changes the knobs shown here, so pick what the unit shows.");
     }
 
     int program() const { return e >= 3 ? 1 : 0; }
     const Map& map() const { return forceSurround ? surroundMap() : proc.mapForProgram (program()); }
     String viewKey() const { return Mx400Processor::viewKey (map(), e); }
+    void tick() { if (! isShowing()) return; graph.tick(); for (auto& k : main) if (k->isVisible()) k->tick(); }
 
     void rebuild()
     {
         const auto& m = map();
-        const auto cfg = forceSurround ? Config::Surround : proc.config();
         const int slot = (e - 1) % 2;
-        // slot 2 of a routing 5 program does not exist; effects 3 and 4 only exist in Dual Stereo
-        bool exists = true;
-        if (cfg == Config::Stereo && slot == 1 && proc.routingView (0) == 5) exists = false;
-        if (cfg == Config::DualStereo && slot == 1 && proc.routingView (program()) == 5) exists = false;
-        if (cfg != Config::DualStereo && e > 2) exists = false;
-        if (cfg == Config::Surround && e > 1) exists = false;
-        setVisible (exists);
-        if (! exists) return;
+        setVisible (forceSurround || proc.effectExists (e));
+        if (! isVisible()) return;
 
         updating = true;
         fxBox.clear (dontSendNotification);
         const auto& types = effectTypes (m.kind);
         for (size_t i = 0; i < types.size(); ++i) fxBox.addItem (types[i].name, (int) i + 1);
-        const int ti = jmax (0, typeIndexByName (m.kind, proc.getStr (viewKey().toRawUTF8()).toStdString()));
+        const int ti = jmax (0, typeIndexByName (m.kind, proc.getStr (viewKey().toRawUTF8()).toStdString())), type = types[(size_t) ti].id;
         const int idx = jmax (0, effectIndex (m, types[(size_t) ti].row));
         fxBox.setSelectedId (ti + 1, dontSendNotification);
         updating = false;
 
         const auto& row = m.effects[(size_t) idx];
         graph.setFamily (row.group, row.name);
-        bypass.setVisible (true);
         bypassAtt.reset();
         if (auto* prm = proc.apvts.getParameter ("e" + String (e) + "_bypass"))
             bypassAtt = std::make_unique<ButtonParameterAttachment> (*prm, bypass, nullptr);
+        tempo.setVisible (String (row.group) == "Delay");
 
         for (auto& k : main) k->unbind();
-        for (auto& k : adv)  k->unbind();
-        size_t mi = 0, ai = 0;
+        used = 0;
         for (const auto& c : controlsFor (m, idx, slot))
         {
             const String key (c.key);
-            if (key == "mix" || key == "mixFront" || key == "mixRear" || key == "routing" || key == "bypass") continue;
-            if (key == "effectType" && proc.canReach (program())) continue;      // the list above loads the effect itself
-            const String id = "e" + String (e) + "_" + paramKey (key);
-            const bool isMain = key.startsWithChar ('p') || key.startsWithChar ('x');
-            auto& list = isMain ? main : adv; auto& n = isMain ? mi : ai;
-            if (n < list.size()) list[n++]->bind (c.label, id, tipFor (c, m));
+            if (! (key.startsWithChar ('p') || key.startsWithChar ('x')) || used >= main.size()) continue;
+            Control k = c; const int id = paramIdFor (m.kind, type, c.key); if (id == 1736) k.label = "High Cut"; if (id == 1931) k.label = "Mid RT";
+            main[used++]->bind (k.label, "e" + String (e) + "_" + paramKey (key), tipFor (k, m));
+            if (m.kind == MapKind::Surround && key == "p3" && used < main.size()) main[used++]->bind ("Shape", "e1_p4", tipFor ({ "p4", "Shape", -1, false }, m));
         }
         resized(); repaint();
     }
 
     void resized() override
     {
-        auto r = getLocalBounds().reduced (14, 8);
-        auto head = r.removeFromTop (30);
-        head.removeFromLeft (150);                                   // title is painted here
-        bypass.setBounds (head.removeFromRight (100).reduced (0, 1));
-        head.removeFromRight (10);
-        fxBox.setBounds (head.removeFromLeft (230).reduced (0, 1));
-        r.removeFromTop (14);
-        auto top = r.removeFromTop (190);
-        graph.setBounds (top.removeFromLeft (350).reduced (0, 4));
-        top.removeFromLeft (14);
-        const int cw = top.getWidth() / 6;
-        for (size_t i = 0; i < main.size(); ++i)
-            main[i]->setBounds (top.getX() + (int) (i % 6) * cw, top.getY() + (int) (i / 6) * 95, cw, 93);
-        r.removeFromTop (6);
-        auto strip = r.removeFromTop (95);
-        strip.removeFromLeft (364);
-        for (size_t i = 0; i < adv.size(); ++i) adv[i]->setBounds (strip.getX() + (int) i * cw, strip.getY(), cw, 93);
+        auto r = getLocalBounds().reduced (13, 0); r.removeFromTop (42);
+        auto head = r.removeFromTop (28);
+        bypass.setBounds (head.removeFromRight (90)); head.removeFromRight (6); tempo.setBounds (head.removeFromRight (80));
+        fxBox.setBounds (head.removeFromLeft (220));
+        r.removeFromTop (8);
+        const bool tall = getHeight() > 300; graph.setBounds (r.removeFromTop (tall ? 74 : 92)); r.removeFromTop (8);
+        const int cols = tall ? 6 : jmax (6, (int) used), cw = r.getWidth() / cols, h = tall ? 84 : 88;
+        for (size_t i = 0; i < main.size(); ++i) main[i]->setBounds (r.getX() + (int) i % cols * cw, r.getY() + (int) i / cols * (h + 2), cw, h);
     }
+    void paint (Graphics& g) override { panelBox (g, getLocalBounds(), "Effect " + String (e)); }
 
-    void paint (Graphics& g) override
-    {
-        panelBox (g, getLocalBounds(), {});
-        titleText (g, "Effect " + String (e), Rectangle<int> (14, 8, 140, 30));
-        g.setColour (C::muted()); g.setFont (FontOptions (11.0f));
-        g.drawText ("Advanced and raw controls", Rectangle<int> (14, getHeight() - 112, 340, 14), Justification::centredLeft);
-    }
-
-    ComboBox fxBox;
+    ComboBox fxBox; TextButton tempo;
     ToggleButton bypass;
     GraphView graph;
-    std::vector<std::unique_ptr<KnobCell>> main, adv;
+    std::vector<std::unique_ptr<KnobCell>> main;
 private:
     Mx400Processor& proc;
-    int e; bool forceSurround; std::function<void()> onChanged;
+    int e; bool forceSurround; size_t used = 0;
     bool updating = false;
     std::unique_ptr<ButtonParameterAttachment> bypassAtt;
+};
+
+// ---- how the audio gets to the MX400 -------------------------------------------------------------
+class IoPanel : public Component
+{
+    struct Box : ComboBox { std::function<void()> before; void showPopup() override { if (before) before(); ComboBox::showPopup(); } };
+public:
+    explicit IoPanel (Mx400Processor& p) : proc (p)
+    {
+        for (auto* b : { &insert, &direct }) { addAndMakeVisible (*b); b->setRadioGroupId (96); b->setClickingTogglesState (true); }
+        insert.setButtonText ("DAW insert"); direct.setButtonText ("Direct I/O (beta)");
+        insert.setTooltip ("Your DAW's own hardware insert sends to the MX400 and brings it back (Bitwig HW FX, Studio One Pipeline, Live External Audio Effect). Put this plugin behind it.");
+        direct.setTooltip ("Load the plugin alone on a return track: it sends that track to the MX400 through your interface and brings the sound back by itself. The interface must allow a second program besides the DAW, at the same sample rate.");
+        insert.onClick = [this] { proc.setDirect (false); refresh(); }; direct.onClick = [this] { proc.setDirect (true); refresh(); };
+        for (int k = 0; k < 2; ++k)
+        {
+            auto& b = box[k]; addAndMakeVisible (b); b.setTextWhenNothingSelected ("choose..."); b.before = [this] { scan(); };
+            b.setTooltip (k == 0 ? "The interface output pair that is wired to the MX400's input. In Surround the next pair carries the rear." : "The interface input pair that comes back from the MX400. In Surround the next pair is the rear return.");
+            b.onChange = [this, k] { if (updating) return; const int i = box[k].getSelectedId() - 1; if (isPositiveAndBelow (i, (int) entries[k].size())) proc.chooseIo (k == 0, entries[k][(size_t) i].id); };
+        }
+        addAndMakeVisible (find); find.setButtonText ("Find my MX400"); find.setTooltip ("Plays a short quiet sweep out of each pair of your interface and listens where it comes back, then picks that pair and measures the latency. Skips speakers, headphones and screens. Turn your monitors down first, and stop other sounds. The DAW has to be running audio. Click again to stop.");
+        find.onClick = [this] { proc.findIo(); refresh(); };
+        addAndMakeVisible (ping); ping.setButtonText ("Ping latency"); ping.setTooltip ("Sends a short quiet sweep through the MX400, measures how long it takes to come back, and tells the DAW to make up for it. Needs Direct I/O. With the two-way link both effects go dry for a moment by themselves.");
+        ping.onClick = [this] { proc.pingIo(); };
+        refresh();
+    }
+    void refresh()
+    {
+        const bool d = proc.directMode(); insert.setToggleState (! d, dontSendNotification); direct.setToggleState (d, dontSendNotification);
+        ping.setEnabled (d && ! proc.pinging() && ! proc.finding()); find.setEnabled (d); find.setButtonText (proc.finding() ? "Stop looking" : "Find my MX400");
+        updating = true; const char* key[] = { "ioOut", "ioIn" };
+        for (int k = 0; k < 2; ++k)
+        {
+            const auto id = proc.getStr (key[k]); int at = 0; for (size_t i = 0; i < entries[k].size(); ++i) if (entries[k][i].id == id) at = (int) i + 1;
+            if (at > 0) box[k].setSelectedId (at, dontSendNotification); else if (id.isNotEmpty()) box[k].setText (DirectIo::labelOf (id), dontSendNotification);
+            box[k].setEnabled (d);
+        }
+        updating = false; status = d ? (proc.io.lost() ? String ("The interface stopped answering.") : proc.ioStatus()) : String ("The DAW makes up for the latency."); repaint();
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (13, 0); r.removeFromTop (44); auto s = r.removeFromTop (30); insert.setBounds (s.removeFromLeft (s.getWidth() / 2 - 3)); s.removeFromLeft (6); direct.setBounds (s);
+        r.removeFromTop (8); for (auto& b : box) { b.setBounds (r.removeFromTop (28).withTrimmedLeft (66)); r.removeFromTop (6); }
+        r.removeFromTop (4); auto q = r.removeFromTop (28); ping.setBounds (q.removeFromLeft (110)); q.removeFromLeft (6); find.setBounds (q.removeFromLeft (130)); r.removeFromTop (4); line = r.removeFromTop (24); note = r.withTrimmedBottom (8);
+    }
+    void paint (Graphics& g) override
+    {
+        panelBox (g, getLocalBounds(), "I/O: how the audio gets to the MX400");
+        g.setColour (C::muted()); g.setFont (FontOptions (12.5f)); g.drawText ("Send to", box[0].getBounds().withX (13).withWidth (60), Justification::centredLeft); g.drawText ("Return", box[1].getBounds().withX (13).withWidth (60), Justification::centredLeft);
+        g.setColour (C::sky()); g.drawFittedText (status, line, Justification::centredLeft, 2, 0.8f);
+        g.setColour (C::muted()); g.setFont (FontOptions (11.0f)); g.drawFittedText (proc.directMode() ? "The plugin talks to your interface itself: use it alone on a return track, 100% wet, then press Ping once." : "Put this plugin behind your DAW's hardware insert. Or choose Direct I/O to use the MX400 like any plugin on a return track.", note, Justification::topLeft, 3);
+    }
+private:
+    void scan()
+    {
+        updating = true;
+        for (int k = 0; k < 2; ++k) { entries[k] = proc.io.list (k == 0); box[k].clear (dontSendNotification); int i = 1; for (auto& x : entries[k]) box[k].addItem (x.label, i++); }
+        updating = false; refresh();
+    }
+    Mx400Processor& proc; TextButton insert, direct, ping, find; Box box[2]; std::vector<DirectIo::Entry> entries[2]; Rectangle<int> line, note; String status; bool updating = false;
+};
+
+// ---- return ducker (the Scaredy Cat curve engine) -------------------------------------------------
+class DuckPanel : public Component, public SettableTooltipClient
+{
+public:
+    explicit DuckPanel (Mx400Processor& p) : proc (p), depth (p), rate (p), smooth (p)
+    {
+        addAndMakeVisible (on); on.setButtonText ("On"); on.setTooltip ("Ducks the sound that comes back from the MX400 in time with the DAW, so the reverb makes room for the kick. Works while the DAW plays.");
+        onAtt = std::make_unique<ButtonParameterAttachment> (*proc.apvts.getParameter ("duck_on"), on, nullptr);
+        addAndMakeVisible (shape); for (int i = 0; i < Ducker::kShapes; ++i) shape.addItem (scaredy::shapeName (i), i + 1); shape.setTooltip ("The shape of one duck.");
+        shapeAtt = std::make_unique<ComboBoxParameterAttachment> (*proc.apvts.getParameter ("duck_shape"), shape, nullptr);
+        for (auto* k : { &depth, &rate, &smooth }) addAndMakeVisible (*k);
+        depth.bind ("Depth", "duck_depth", "How far the return goes down. You can also drag the curve up and down."); rate.bind ("Rate", "duck_rate", "One duck per bar, half, quarter, eighth or sixteenth note."); smooth.bind ("Smooth", "duck_smooth", "Rounds the corners so fast shapes do not click.");
+        setTooltip ("Drag up or down to change the depth.");
+    }
+    void tick() { if (! isShowing()) return; for (auto* k : { &depth, &rate, &smooth }) k->tick(); String s = String (val ("duck_depth"), 1) + String (val ("duck_shape")) + String (val ("duck_rate")) + String (val ("duck_on")) + String (proc.ducker.phase.load(), 3); if (s != last) { last = s; repaint (graph); } }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (13, 0); r.removeFromTop (42); auto k = r.removeFromRight (240); for (auto* c : { &depth, &rate, &smooth }) c->setBounds (k.removeFromLeft (80).withHeight (88));
+        r.removeFromRight (10); auto left = r.removeFromLeft (150); on.setBounds (left.removeFromTop (28)); left.removeFromTop (8); shape.setBounds (left.removeFromTop (28)); r.removeFromLeft (10); graph = r.withTrimmedBottom (12);
+    }
+    void paint (Graphics& g) override
+    {
+        panelBox (g, getLocalBounds(), "Return ducker: Scaredy Cat engine");
+        g.setColour (C::graph()); g.fillRoundedRectangle (graph.toFloat(), 4.0f);
+        auto a = graph.toFloat().reduced (30.0f, 8.0f); const float d = val ("duck_depth") * 0.01f; const int s = (int) val ("duck_shape"); const bool live = val ("duck_on") > 0.5f;
+        for (int db : { 0, -3, -6, -12, -60 }) { const float y = a.getBottom() - (db <= -60 ? 0.0f : Decibels::decibelsToGain ((float) db)) * a.getHeight(); g.setColour (C::line()); g.drawHorizontalLine ((int) y, a.getX(), a.getRight()); axisText (g, db <= -60 ? String ("-inf") : String (db), a.getX() - 15, y - 5); }
+        Path p; for (int i = 0; i <= 480; ++i) { const float t = (float) i / 120.0f, ph = i == 480 ? 1.0f : t - std::floor (t), v = 1.0f - d * (1.0f - proc.ducker.shapeAt (s, ph)); const float x = a.getX() + (float) i / 480.0f * a.getWidth(), y = a.getBottom() - v * a.getHeight(); if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y); }
+        g.setColour (live ? Colour (0xffff7bb1) : C::muted()); g.strokePath (p, PathStrokeType (1.8f));
+        if (const float ph = proc.ducker.phase.load(); live && ph >= 0) { const float x = a.getX() + ph * 0.25f * a.getWidth(), y = a.getBottom() - proc.ducker.gainNow.load() * a.getHeight(); g.setColour (Colours::white); g.fillEllipse (x - 4, y - 4, 8, 8); }
+    }
+    void mouseDown (const MouseEvent& e) override { grab = graph.contains (e.getPosition()); if (grab) { start = val ("duck_depth"); proc.apvts.getParameter ("duck_depth")->beginChangeGesture(); } }
+    void mouseDrag (const MouseEvent& e) override { if (grab) { auto* q = proc.apvts.getParameter ("duck_depth"); q->setValueNotifyingHost (jlimit (0.0f, 1.0f, (start + (float) e.getDistanceFromDragStartY() * 100.0f / (float) jmax (1, graph.getHeight())) * 0.01f)); } }
+    void mouseUp (const MouseEvent&) override { if (grab) proc.apvts.getParameter ("duck_depth")->endChangeGesture(); grab = false; }
+private:
+    float val (const char* id) const { return proc.apvts.getRawParameterValue (id)->load(); }
+    Mx400Processor& proc; ToggleButton on; ComboBox shape; KnobCell depth, rate, smooth; std::unique_ptr<ButtonParameterAttachment> onAtt; std::unique_ptr<ComboBoxParameterAttachment> shapeAtt; Rectangle<int> graph; String last; float start = 0; bool grab = false;
+};
+
+// ---- surround return folded to stereo with depth ---------------------------------------------------
+class DepthPanel : public Component
+{
+public:
+    explicit DepthPanel (Mx400Processor& p) : proc (p)
+    {
+        const char* n[] = { "Front", "Rear", "Rear tone", "Rear width" }; const char* id[] = { "sd_front", "sd_rear", "sd_tone", "sd_width" };
+        const char* tip[] = { "Level of the front return: the close part of the room.", "Level of the rear return: the far part of the room.", "Makes the rear darker, which sounds further away.", "Width of the rear: 0% is mono, 100% is as it comes, 200% is extra wide." };
+        for (int i = 0; i < 4; ++i) { knobs.add (new KnobCell (p)); addAndMakeVisible (knobs[i]); knobs[i]->bind (n[i], id[i], tip[i]); }
+        addAndMakeVisible (on); on.setButtonText ("On"); on.setTooltip ("Folds the MX400's four surround outputs into stereo: front close, rear far. Needs the Surround configuration and a rear return: with Direct I/O that is the pair after the return pair, in a DAW insert it is this plugin's second input (Rear return).");
+        onAtt = std::make_unique<ButtonParameterAttachment> (*proc.apvts.getParameter ("sd_on"), on, nullptr);
+    }
+    void tick() { if (isShowing()) for (auto* k : knobs) k->tick(); }
+    void resized() override { on.setBounds (getWidth() - 73, 5, 60, 25); auto r = getLocalBounds().reduced (13, 0); r.removeFromTop (40); auto k = r.removeFromTop (88); const int w = k.getWidth() / 4; for (auto* c : knobs) c->setBounds (k.removeFromLeft (w)); note = r; }
+    void paint (Graphics& g) override { panelBox (g, getLocalBounds(), "Surround to stereo depth"); g.setColour (C::muted()); g.setFont (FontOptions (11.0f)); g.drawText (proc.config() == Config::Surround ? "Front = close, rear = far" : "Active in Surround: front = close, rear = far", note, Justification::centredLeft); }
+private:
+    Mx400Processor& proc; OwnedArray<KnobCell> knobs; ToggleButton on; std::unique_ptr<ButtonParameterAttachment> onAtt; Rectangle<int> note;
 };
 
 // ---- left panel: program A/B, routing, mix ------------------------------------------------------
 class RoutingPanel : public Component
 {
 public:
-    RoutingPanel (Mx400Processor& p, std::function<void()> changed) : proc (p), onChanged (std::move (changed)), mixA (p), mixB (p), routeRaw (p)
+    RoutingPanel (Mx400Processor& p, std::function<void()> changed) : proc (p), onChanged (std::move (changed)), mixA (p), mixB (p)
     {
         for (auto* b : { &progA, &progB }) { addAndMakeVisible (*b); b->setRadioGroupId (91); b->setClickingTogglesState (true); }
         progA.setButtonText ("Program A"); progB.setButtonText ("Program B"); progA.setToggleState (true, dontSendNotification);
         progA.onClick = [this] { current = 0; onChanged(); };
         progB.onClick = [this] { current = 1; onChanged(); };
         addAndMakeVisible (routeBox);
-        for (auto n : { "Dual Mono", "Cascade", "Parallel", "Mono Split", "Stereo" }) routeBox.addItem (n, routeBox.getNumItems() + 1);
         routeBox.setTooltip ("How the two effects are connected. Connected over USB: choosing one sets it on the MX400. Without the two-way link it only chooses the CC map, so pick what the unit shows.");
         routeBox.onChange = [this]
         {
             if (updating) return;
-            proc.setSetting (current == 0 ? "routingA" : "routingB", routeBox.getSelectedId());
+            proc.setSetting (proc.config() == Config::Surround ? "routingS" : current == 0 ? "routingA" : "routingB", routeBox.getSelectedId());
             proc.setUnitRouting (current, routeBox.getSelectedId());
             onChanged();
         };
-        addAndMakeVisible (mixA); addAndMakeVisible (mixB); addAndMakeVisible (routeRaw);
+        addAndMakeVisible (mixA); addAndMakeVisible (mixB);
         addAndMakeVisible (progBypass);
         progBypass.setButtonText ("Program bypass");
         progBypass.setTooltip ("Bypass the whole program (MIDI CC 120). What it does depends on the unit's System > Bypass Select (Dry, Mute, Input Dry or Input Mute). The manual does not print the on/off values: the plugin sends 127 for on and 0 for off (usual MIDI convention), verify on the unit.");
@@ -368,26 +513,24 @@ public:
         if (! dual) current = 0;
         progA.setVisible (dual); progB.setVisible (dual);
         progA.setToggleState (current == 0, dontSendNotification); progB.setToggleState (current == 1, dontSendNotification);
-        routeBox.setVisible (cfg != Config::Surround);
-        updating = true; routeBox.setSelectedId (proc.routingView (cfg == Config::Stereo ? 0 : current), dontSendNotification); updating = false;
+        updating = true; routeBox.clear (dontSendNotification);
+        for (auto n : cfg == Config::Surround ? StringArray { "2 in, 4 out", "4 in, 4 out" } : StringArray { "Dual Mono", "Cascade", "Parallel", "Mono Split", "Stereo" }) routeBox.addItem (n, routeBox.getNumItems() + 1);
+        routeBox.setSelectedId (cfg == Config::Surround ? jlimit (1, 2, proc.getInt ("routingS", 1)) : proc.routingView (cfg == Config::Stereo ? 0 : current), dontSendNotification); updating = false;
         const int base = current * 2;
         const auto& m = proc.mapForProgram (current);
         if (cfg == Config::Surround)
         {
-            mixA.bind ("Mix Front", "e1_mix", "Mix Front (MIDI CC 26, raw 0 to 127)");
-            mixB.bind ("Mix Rear", "e1_mixRear", "Mix Rear (MIDI CC 27, raw 0 to 127)");
+            mixA.bind ("Mix Front", "e1_mix", "Wet level of the front pair. Turn it full up on a return track.");
+            mixB.bind ("Mix Rear", "e1_mixRear", "Wet level of the rear pair.");
         }
         else
         {
             const auto& col = m.columns[(size_t) columnIndex (m, "mix")];
-            mixA.bind ("Mix 1", "e" + String (base + 1) + "_mix", "Mix of effect " + String (base + 1) + " (MIDI CC " + String (col.cc[0]) + ", raw 0 to 127)");
+            mixA.bind ("Mix 1", "e" + String (base + 1) + "_mix", "Wet amount of effect " + String (base + 1) + " (MIDI CC " + String (col.cc[0]) + "). On a return track use 99.");
             const bool two = ! (proc.routingView (cfg == Config::Stereo ? 0 : current) == 5);
-            if (two) mixB.bind ("Mix 2", "e" + String (base + 2) + "_mix", "Mix of effect " + String (base + 2) + " (MIDI CC " + String (col.cc[1]) + ", raw 0 to 127)");
+            if (two) mixB.bind ("Mix 2", "e" + String (base + 2) + "_mix", "Wet amount of effect " + String (base + 2) + " (MIDI CC " + String (col.cc[1]) + ").");
             else mixB.unbind();
         }
-        if (proc.canReach (current)) routeRaw.unbind();                          // the list above sets the routing itself
-        else routeRaw.bind ("Routing (raw)", current == 0 ? "a_routing" : "b_routing",
-                       "Routing, MIDI CC 28, raw value. The manual does not print which value is which routing.");
         progBypassAtt.reset();
         if (auto* prm = proc.apvts.getParameter (current == 0 ? "a_gbypass" : "b_gbypass"))
             progBypassAtt = std::make_unique<ButtonParameterAttachment> (*prm, progBypass, nullptr);
@@ -395,24 +538,26 @@ public:
     }
     void resized() override
     {
-        auto r = getLocalBounds().reduced (14, 8); r.removeFromTop (30);
-        auto seg = r.removeFromTop (30);
-        progA.setBounds (seg.removeFromLeft (seg.getWidth() / 2 - 3)); seg.removeFromLeft (6); progB.setBounds (seg);
-        r.removeFromTop (10);
-        routeBox.setBounds (r.removeFromTop (30));
-        diagram = r.removeFromTop (110).reduced (0, 8);
-        auto k = r.removeFromTop (95);
+        auto r = getLocalBounds().reduced (13, 0); r.removeFromTop (42);
+        if (progA.isVisible()) { auto seg = r.removeFromTop (26); progA.setBounds (seg.removeFromLeft (seg.getWidth() / 2 - 3)); seg.removeFromLeft (6); progB.setBounds (seg); r.removeFromTop (6); }
+        routeBox.setBounds (r.removeFromTop (28));
+        progBypass.setBounds (r.removeFromBottom (36).withTrimmedBottom (10));
+        auto k = r.removeFromBottom (92).withHeight (86);
+        diagram = r.reduced (0, 6);
         mixA.setBounds (k.removeFromLeft (k.getWidth() / 2)); mixB.setBounds (k);
-        r.removeFromTop (10);
-        routeRaw.setBounds (r.removeFromTop (95).withSizeKeepingCentre (110, 95));
-        r.removeFromTop (6);
-        progBypass.setBounds (r.removeFromTop (28));
     }
+    void tick() { if (isShowing()) { mixA.tick(); mixB.tick(); } }
     void paint (Graphics& g) override
     {
         const auto cfg = proc.config();
-        panelBox (g, getLocalBounds(), cfg == Config::DualStereo ? String ("Input / routing") : cfg == Config::Surround ? String ("Surround") : String ("Input / routing"));
-        if (cfg == Config::Surround || ! routeBox.isVisible()) return;
+        panelBox (g, getLocalBounds(), cfg == Config::DualStereo ? String (current == 0 ? "Input / routing: program A" : "Input / routing: program B") : cfg == Config::Surround ? String ("Surround mode") : String ("Input / routing"));
+        if (cfg == Config::Surround)
+        {   // the four real channels of the unit, seen from above
+            g.setColour (C::graph()); g.fillRoundedRectangle (diagram.toFloat(), 4.0f); const auto d = diagram.toFloat().reduced (30, 10);
+            auto spk = [&g] (float x, float y, const char* t, Colour c) { Rectangle<float> b (x - 24, y - 11, 48, 22); g.setColour (c); g.fillRoundedRectangle (b, 4.0f); g.setColour (Colours::white); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText (t, b, Justification::centred); };
+            spk (d.getX() + 24, d.getY() + 11, "L", Colour (0xff3d9a52)); spk (d.getRight() - 24, d.getY() + 11, "R", Colour (0xff3d9a52)); spk (d.getX() + 24, d.getBottom() - 11, "Ls", Colour (0xffb44040)); spk (d.getRight() - 24, d.getBottom() - 11, "Rs", Colour (0xffb44040));
+            g.setColour (Colour (0xffa9b4e8)); g.fillEllipse (d.getCentreX() - 9, d.getCentreY() - 9, 18, 18); return;
+        }
         const int routing = proc.routingView (cfg == Config::Stereo ? 0 : current);
         g.setColour (C::graph()); g.fillRoundedRectangle (diagram.toFloat(), 4.0f);
         auto box = [&] (float x, float y, const char* t, Colour c) { Rectangle<float> b (x, y, 40, 26); g.setColour (c); g.fillRoundedRectangle (b, 4.0f); g.setColour (Colours::white); g.setFont (FontOptions (13.0f, Font::bold)); g.drawText (t, b, Justification::centred); };
@@ -434,7 +579,7 @@ public:
     ComboBox routeBox;
 private:
     Mx400Processor& proc; std::function<void()> onChanged;
-    KnobCell mixA, mixB, routeRaw;
+    KnobCell mixA, mixB;
     ToggleButton progBypass;
     std::unique_ptr<ButtonParameterAttachment> progBypassAtt;
     Rectangle<int> diagram;
@@ -453,7 +598,7 @@ public:
     int bank() const { return (int) std::lround (proc.apvts.getRawParameterValue (pr == 0 ? "a_bank" : "b_bank")->load()); }
     void setProg (int v) { set (pr == 0 ? "a_prog" : "b_prog", jlimit (1, 99, v)); }
     void setBank (int v) { set (pr == 0 ? "a_bank" : "b_bank", v); }
-    String nick() const { const auto u = proc.unitName (bank(), prog()); if (u.isNotEmpty()) return u; return proc.getStr (("nick_" + String (proc.getInt ("config", 1)) + "_" + String (bank()) + "_" + String (prog())).toRawUTF8()); }
+    String nick() const { const auto u = proc.unitName (pr, bank(), prog()); if (u.isNotEmpty()) return u; return proc.getStr (("nick_" + String (proc.getInt ("config", 1)) + "_" + String (bank()) + "_" + String (prog())).toRawUTF8()); }
     void paint (Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (1.0f);
@@ -530,7 +675,8 @@ public:
         tabFactory.setButtonText ("Factory"); tabUser.setButtonText ("User"); tabFav.setButtonText ("Favorites"); tabFactory.setToggleState (true, dontSendNotification);
         for (auto* b : { &tabFactory, &tabUser, &tabFav }) b->onClick = [this] { repaint(); };
         for (auto* b : { &targetA, &targetB }) { addAndMakeVisible (*b); b->setRadioGroupId (93); b->setClickingTogglesState (true); }
-        targetA.setButtonText ("Program A"); targetB.setButtonText ("Program B"); targetA.setToggleState (true, dontSendNotification);
+        targetA.setButtonText ("Program A"); targetB.setButtonText ("Program B"); targetA.setToggleState (true, dontSendNotification); targetA.onClick = targetB.onClick = [this] { refresh(); repaint(); };
+        addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search", C::muted()); search.setTooltip ("Shows only programs whose name or note holds this text."); search.onTextChange = [this] { repaint(); };
         addAndMakeVisible (note); note.setTextToShowWhenEmpty ("Your note for this program", C::muted());
         note.setTooltip ("Your own note for this program, saved in the plugin only. Names read from the MX400 are shown in the grid.");
         note.onTextChange = [this] { proc.setSetting (nickKey (sel).toRawUTF8(), note.getText()); getParentComponent() ? getParentComponent()->repaint() : repaint(); };
@@ -548,6 +694,15 @@ public:
         add (readBtn, "Read loaded program", "Reads the program that is loaded on the MX400 now and sets the effects, routing and bypass here to match. Changes nothing on the unit.");
         add (storeBtn, "Store here...", "Stores the sound that is loaded on the MX400 into the selected User program. The old program is saved to a file first, and the result is read back and checked. Needs a backup.");
         add (renameBtn, "Rename...", "Gives the selected User program a new name on the MX400. Needs a backup.");
+        add (deleteBtn, "Delete...", "The MX400 has no empty programs, so this leaves one called Empty with both effects bypassed. A copy of the old program is kept in a file first.");
+        add (importBtn1, "Put file here...", "Puts one program from a file (such as a kept copy) into the selected User program.");
+        deleteBtn.onClick = [this] { const auto old = proc.unitName (target(), 1, sel); ask.open ("Delete User " + String (sel) + "?", (old.isEmpty() ? String ("The program that is there now") : "\"" + old + "\"") + " is saved to a file first, then replaced by an empty one.", "Delete", {}, [this] (const String&) { proc.deleteProgram (target(), sel); }, false); };
+        importBtn1.onClick = [this]
+        {
+            auto dir = Mx400Processor::replacedDir(); dir.createDirectory(); chooser = std::make_unique<FileChooser> ("Choose an MX400 program", dir, "*.syx");
+            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
+            { const auto f = fc.getResult(); if (f != File()) ask.open ("Put " + f.getFileNameWithoutExtension() + " into User " + String (sel) + "?", "The program that is there now is saved to a file first.", "Put it here", {}, [this, f] (const String&) { proc.importProgram (target(), sel, f); }, false); });
+        };
         add (backupBtn, "Back up the MX400", "Saves everything the MX400 holds into one file on this computer. Changes nothing on the unit. Takes a few minutes.");
         add (restoreBtn, "Restore a backup...", "Puts a backup file back on the MX400 and replaces everything in it. A fresh backup of the current contents is made first.");
         add (backupDirBtn, "Open backups folder", "Shows the backup files on this computer.");
@@ -555,8 +710,8 @@ public:
         readBtn.onClick = [this] { proc.readUnit(); };
         backupBtn.onClick = [this] { proc.backupUnit(); };
         backupDirBtn.onClick = [] { auto d = Mx400Processor::backupDir(); d.createDirectory(); d.revealToUser(); };
-        storeBtn.onClick = [this] { const auto v = proc.unitView(); const auto old = proc.unitName (1, sel); ask.open ("Store the loaded sound in User " + String (sel) + "?", "This replaces " + (old.isEmpty() ? String ("the program that is there now") : "\"" + old + "\"") + ". A copy of the old program is saved to a file first.", "Store", v.current[0], [this] (const String& n) { proc.storeProgram (sel, n); }); };
-        renameBtn.onClick = [this] { ask.open ("Rename User " + String (sel), "Only the name changes.", "Rename", proc.unitName (1, sel), [this] (const String& n) { proc.renameProgram (sel, n); }); };
+        storeBtn.onClick = [this] { const auto v = proc.unitView(); const auto old = proc.unitName (target(), 1, sel); ask.open ("Store the loaded sound in User " + String (sel) + "?", "This replaces " + (old.isEmpty() ? String ("the program that is there now") : "\"" + old + "\"") + ". A copy of the old program is saved to a file first.", "Store", v.current[target()], [this] (const String& n) { proc.storeProgram (target(), sel, n); }); };
+        renameBtn.onClick = [this] { ask.open ("Rename User " + String (sel), "Only the name changes.", "Rename", proc.unitName (target(), 1, sel), [this] (const String& n) { proc.renameProgram (target(), sel, n); }); };
         restoreBtn.onClick = [this]
         {
             chooser = std::make_unique<FileChooser> ("Choose an MX400 backup", Mx400Processor::backupDir(), "*.syx");
@@ -597,7 +752,7 @@ public:
         const auto v = proc.unitView();
         const bool can = v.online && ! v.busy, user = bankSel() == 1 && ! tabFav.getToggleState();
         for (auto* b : { &fetchBtn, &readBtn, &backupBtn, &restoreBtn }) b->setEnabled (can);
-        storeBtn.setEnabled (can && user && Mx400Processor::hasBackup()); renameBtn.setEnabled (can && user && Mx400Processor::hasBackup());
+        for (auto* b : { &storeBtn, &renameBtn, &deleteBtn, &importBtn1 }) b->setEnabled (can && user && Mx400Processor::hasBackup());
         unitLine.setColour (Label::textColourId, v.failed ? C::amber() : v.online ? C::mint() : C::muted());
         unitLine.setText (v.status.isNotEmpty() ? v.status : String ("Two-way is off. Connect the MX400's USB cable and choose its ports in Settings."), dontSendNotification);
     }
@@ -614,14 +769,14 @@ public:
         auto lt = left.reduced (14, 8); lt.removeFromTop (30);
         auto tabs = lt.removeFromTop (28);
         tabFactory.setBounds (tabs.removeFromLeft (110)); tabs.removeFromLeft (6); tabUser.setBounds (tabs.removeFromLeft (110)); tabs.removeFromLeft (6); tabFav.setBounds (tabs.removeFromLeft (110));
-        lt.removeFromTop (8); grid = lt.removeFromTop (11 * 40);
+        tabs.removeFromLeft (10); search.setBounds (tabs); lt.removeFromTop (8); grid = lt.removeFromTop (17 * 40);
         r.removeFromLeft (16);
         auto detail = r.removeFromTop (230); detailBox = detail;
         auto d = detail.reduced (14, 8); d.removeFromTop (30);
         auto tg = d.removeFromTop (28); targetA.setBounds (tg.removeFromLeft (110)); tg.removeFromLeft (6); targetB.setBounds (tg.removeFromLeft (110));
         d.removeFromTop (10); note.setBounds (d.removeFromTop (30));
         d.removeFromTop (10); auto acts = d.removeFromTop (32);
-        sendBtn.setBounds (acts.removeFromLeft (150)); acts.removeFromLeft (6); readBtn.setBounds (acts.removeFromLeft (180)); acts.removeFromLeft (6); storeBtn.setBounds (acts.removeFromLeft (130)); acts.removeFromLeft (6); renameBtn.setBounds (acts.removeFromLeft (120));
+        sendBtn.setBounds (acts.removeFromLeft (150)); acts.removeFromLeft (6); readBtn.setBounds (acts.removeFromLeft (180)); acts.removeFromLeft (6); storeBtn.setBounds (acts.removeFromLeft (110)); acts.removeFromLeft (6); renameBtn.setBounds (acts.removeFromLeft (96)); acts.removeFromLeft (6); deleteBtn.setBounds (acts.removeFromLeft (84)); acts.removeFromLeft (6); importBtn1.setBounds (acts.removeFromLeft (120));
         d.removeFromTop (6); unitLine.setBounds (d.removeFromTop (24)); ask.setBounds (getLocalBounds());
         r.removeFromTop (16);
         sysexBox = r;
@@ -642,14 +797,15 @@ public:
         {
             auto c = cell (i);
             const bool fav = (bool) proc.apvts.state.getProperty (favKey (i).toRawUTF8(), false);
-            if (tabFav.getToggleState() && ! fav) { g.setColour (C::graph().withAlpha (0.4f)); g.fillRoundedRectangle (c.toFloat(), 4.0f); continue; }
+            const String un = proc.unitName (target(), bankSel(), i), nk = proc.getStr (nickKey (i).toRawUTF8()), n = un.isNotEmpty() ? un : nk, want = search.getText().trim();
+            const bool hidden = want.isNotEmpty() && ! n.containsIgnoreCase (want) && ! nk.containsIgnoreCase (want) && want != String (i);
+            if ((tabFav.getToggleState() && ! fav) || hidden) { g.setColour (C::graph().withAlpha (0.4f)); g.fillRoundedRectangle (c.toFloat(), 4.0f); continue; }
             const bool cur = (i == sel);
             g.setColour (cur ? C::on() : C::panelDark()); g.fillRoundedRectangle (c.toFloat(), 4.0f);
             g.setColour (Colour (0xff4a4f8a)); g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 4.0f, 1.0f);
-            g.setColour (C::text()); g.setFont (FontOptions (14.0f, Font::bold));
-            g.drawText (String (i).paddedLeft ('0', 2), c.withTrimmedBottom (14), Justification::centred);
-            const String un = proc.unitName (bankSel(), i), n = un.isNotEmpty() ? un : proc.getStr (nickKey (i).toRawUTF8());
-            g.setFont (FontOptions (9.5f)); g.setColour (C::muted()); g.drawText (n, c.removeFromBottom (14), Justification::centred, true);
+            g.setColour (cur ? Colours::white : C::sky()); g.setFont (FontOptions (11.0f, Font::bold));
+            g.drawText (String (i).paddedLeft ('0', 2), c.withHeight (15).reduced (6, 0), Justification::centredLeft);
+            g.setFont (FontOptions (12.0f)); g.setColour (C::text()); g.drawFittedText (n, c.withTrimmedTop (14).reduced (4, 1), Justification::centred, 1, 0.7f);
             if (fav) { g.setColour (C::amber()); g.setFont (FontOptions (12.0f)); g.drawText ("*", c.removeFromTop (14).removeFromRight (12), Justification::centred); }
         }
         g.setColour (C::muted()); g.setFont (FontOptions (11.0f));
@@ -666,7 +822,7 @@ public:
     void mouseDoubleClick (const MouseEvent& e) override { const int i = hit (e.getPosition()); if (i >= 0) { select (i); applySelection(); } }
     void select (int i) { sel = i; note.setText (proc.getStr (nickKey (i).toRawUTF8()), dontSendNotification); repaint(); }
 private:
-    Rectangle<int> cell (int i) const { const int c = (i - 1) % 9, r = (i - 1) / 9; return Rectangle<int> (grid.getX() + c * 58, grid.getY() + r * 40, 54, 36); }
+    Rectangle<int> cell (int i) const { const int c = (i - 1) % 6, r = (i - 1) / 6; return Rectangle<int> (grid.getX() + c * 89, grid.getY() + r * 40, 86, 37); }
     int hit (Point<int> p) const { for (int i = 1; i <= 99; ++i) if (cell (i).contains (p)) return i; return -1; }
     void applySelection()
     {
@@ -688,9 +844,9 @@ private:
         g.drawText (c[(size_t) row].when.formatted ("%H:%M:%S") + "  " + String ((int) c[(size_t) row].data.size()).paddedLeft (' ', 6) + " B  " + String (toHex (c[(size_t) row].data, 10)), 6, 0, w - 8, h, Justification::centredLeft, true);
     }
     Mx400Processor& proc;
-    TextButton tabFactory, tabUser, tabFav, targetA, targetB, sendBtn, saveSel, saveAll, openDir, clearBtn, importBtn, fetchBtn, readBtn, storeBtn, renameBtn, backupBtn, restoreBtn, backupDirBtn;
+    TextButton tabFactory, tabUser, tabFav, targetA, targetB, sendBtn, saveSel, saveAll, openDir, clearBtn, importBtn, fetchBtn, readBtn, storeBtn, renameBtn, deleteBtn, importBtn1, backupBtn, restoreBtn, backupDirBtn;
     Label unitLine; AskPanel ask;
-    TextEditor note; ListBox list; Label status;
+    TextEditor note, search; ListBox list; Label status;
     Rectangle<int> left, grid, detailBox, sysexBox;
     int sel = 1;
     std::unique_ptr<FileChooser> chooser;
@@ -713,12 +869,12 @@ public:
         routeBox.addItem ("Direct to port", 1); routeBox.addItem ("DAW MIDI output", 2); routeBox.addItem ("Both", 3);
         rateBox.addItem ("Fast", 1); rateBox.addItem ("Normal", 2); rateBox.addItem ("Slow", 3);
         auto tog = [this] (ToggleButton& t, const char* text, const char* tip) { addAndMakeVisible (t); t.setButtonText (text); t.setTooltip (tip); };
-        tog (recallT, "Recall on load: send my touched controls when the project opens", "Off by default: nothing is sent when a project opens. When on, only the controls you have moved are sent.");
+        tog (recallT, "Recall on load: put this project's sound on the MX400 when it opens", "Off by default: nothing is sent when a project opens. When on and connected both ways, the project's effects, routing and every knob go to the unit, so it works like any plugin. Over plain MIDI only the controls you have moved are sent.");
         tog (manualT, "Manual mode: only send when I press Send all", "Moving a control changes the plugin only; nothing goes to the unit until you press Send all.");
         tog (thruT, "Pass DAW MIDI through", "Lets MIDI from the DAW pass through this plugin's MIDI output.");
         tog (hintsT, "Show hints (info bubbles)", "Hover a control for about one second to see what it does.");
-        outBox.onChange = [this] { const int i = outBox.getSelectedId() - 2; if (i < 0) proc.chooseOutput ({}, {}); else proc.chooseOutput (proc.outputIds()[i], proc.outputNames()[i]); onChanged(); };
-        inBox.onChange  = [this] { const int i = inBox.getSelectedId() - 2;  if (i < 0) proc.chooseInput ({}, {}); else proc.chooseInput (proc.inputIds()[i], proc.inputNames()[i]); onChanged(); };
+        outBox.onChange = [this] { const int i = outBox.getSelectedId() - 2; if (i < 0) proc.chooseOutput ({}, {}); else proc.chooseOutput (proc.outputIds()[i], proc.outputNames()[i]); proc.saveSetup(); onChanged(); };
+        inBox.onChange  = [this] { const int i = inBox.getSelectedId() - 2;  if (i < 0) proc.chooseInput ({}, {}); else proc.chooseInput (proc.inputIds()[i], proc.inputNames()[i]); proc.saveSetup(); onChanged(); };
         routeBox.onChange = [this] { proc.setSetting ("route", routeBox.getSelectedId() - 1); };
         chABox.onChange = [this] { proc.setSetting ("chA", chABox.getSelectedId()); };
         chBBox.onChange = [this] { proc.setSetting ("chB", chBBox.getSelectedId()); };
@@ -765,7 +921,16 @@ public:
         };
         addAndMakeVisible (monitor); monitor.setMultiLine (true); monitor.setReadOnly (true); monitor.setScrollbarsShown (false); monitor.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 11.5f, Font::plain));
         monitor.setTooltip ("The last messages the plugin sent to the MX400, newest at the bottom.");
+        for (int i = 0; i < 9; ++i) { raws.add (new KnobCell (p)); addChildComponent (raws[i]); }
         fillPorts(); sync();
+    }
+    // the few controls the MX400 only knows by raw MIDI value: the front panel knobs, and effect and routing choice without the two-way link
+    void rebuildRaw (int program)
+    {
+        const auto& m = proc.mapForProgram (program); int n = 0; for (auto* k : raws) k->unbind();
+        for (int slot = 0; slot < 2; ++slot) { const int e = program * 2 + slot + 1; if (! proc.effectExists (e)) continue; for (auto& c : controlsFor (m, 0, slot)) if (c.fixed && c.key != "routing" && (c.key != "effectType" || ! proc.canReach (program)) && n < raws.size()) raws[n++]->bind (String (c.label) + " (" + String (e) + ")", "e" + String (e) + "_" + paramKey (c.key), tipFor (c, m)); }
+        if (! proc.canReach (program) && n < raws.size()) raws[n]->bind ("Routing", program == 0 ? "a_routing" : "b_routing", "Routing, MIDI CC 28, raw value. The manual does not print which value is which routing.");
+        resized();
     }
     void fillPorts()
     {
@@ -790,6 +955,7 @@ public:
     void tick()
     {
         if (! isVisible()) return;
+        for (auto* k : raws) if (k->isVisible()) k->tick();
         String s; for (auto& l : proc.lastSent()) s += String (l) + "\n";
         if (s != lastText) { lastText = s; monitor.setText (s, dontSendNotification); monitor.moveCaretToEnd(); }
     }
@@ -810,14 +976,15 @@ public:
         monitor.setBounds (a);
         r.removeFromTop (0);
         auto bottom = getLocalBounds().withTrimmedTop (486);
-        aboutBox = bottom.removeFromTop (190);
-        auto b = aboutBox.reduced (16, 8); b.removeFromTop (30 + 56);
+        aboutBox = bottom.removeFromTop (158);
+        auto b = aboutBox.reduced (16, 8); b.removeFromTop (30 + 48);
         auto bb = b.removeFromTop (34);
         srcB.setBounds (bb.removeFromLeft (130)); bb.removeFromLeft (8); donB.setBounds (bb.removeFromLeft (150)); bb.removeFromLeft (8); updB.setBounds (bb.removeFromLeft (230)); bb.removeFromLeft (8); ghB.setBounds (bb.removeFromLeft (150)); bb.removeFromLeft (8); dbgB.setBounds (bb.removeFromLeft (170)); bb.removeFromLeft (8); resetB.setBounds (bb.removeFromLeft (190));
+        rawBox = getLocalBounds().withTrimmedTop (486 + 158 + 12); auto k = rawBox.reduced (16, 0).withTrimmedTop (38); for (auto* c : raws) c->setBounds (k.removeFromLeft (110).withHeight (88));
     }
     void paint (Graphics& g) override
     {
-        panelBox (g, midiBox, "MIDI and sending"); panelBox (g, actBox, "Actions and monitor"); panelBox (g, aboutBox, "About");
+        panelBox (g, midiBox, "MIDI and sending"); panelBox (g, actBox, "Actions and monitor"); panelBox (g, aboutBox, "About"); panelBox (g, rawBox, "Raw MIDI controls: front panel knobs, and what only MIDI can choose");
         g.setColour (C::muted()); g.setFont (FontOptions (13.0f));
         const char* labels[] = { "Output to MX400", "Input from MX400", "Output route", "MIDI channel A", "MIDI channel B", "Send rate" };
         for (int i = 0; i < 6; ++i) g.drawText (labels[i], midiBox.getX() + 16, midiBox.getY() + 8 + 32 + i * 34, 210, 34, Justification::centredLeft);
@@ -832,7 +999,7 @@ private:
     ToggleButton recallT, manualT, thruT, hintsT;
     TextButton refreshB, connectB, sendAllB, forgetB, progB, srcB, donB, updB, ghB, dbgB, resetB;
     TextEditor monitor; String lastText;
-    Rectangle<int> midiBox, actBox, aboutBox;
+    Rectangle<int> midiBox, actBox, aboutBox, rawBox; OwnedArray<KnobCell> raws;
 };
 
 // ---- the whole window (design size 1500 x 940, scaled) ----------------------------------------
@@ -842,6 +1009,7 @@ public:
     Content (Mx400Processor& p, std::function<void()> reset100)
         : proc (p), onReset (reset100),
           progA (p, 0), progB (p, 1),
+          io (p), duck (p), depth (p),
           routing (p, [this] { rebuildAll(); }),
           library (p),
           settings (p, [this] { rebuildAll(); }, reset100),
@@ -875,25 +1043,25 @@ public:
             auto l = std::make_unique<Label>();
             l->setText ("MX400 Controller\n\nControls the Lexicon MX400 from your DAW.\n\n"
                         "With the MX400's USB cable connected it works both ways: it reads the loaded program and all names, follows the front panel, makes and restores backups, and stores and renames programs.\n\n"
-                        "Through a 5-pin MIDI cable it can only send, because the unit has no MIDI OUT. The knobs send raw values from 0 to 127. No setting is sent when a project loads.\n\n"
-                        "Audio is not processed here: use your DAW's hardware insert for the MX400.", dontSendNotification);
+                        "Through a 5-pin MIDI cable it can only send, because the unit has no MIDI OUT. No setting is sent when a project loads, unless you switch on Recall.\n\n"
+                        "Audio: use your DAW's hardware insert, or Direct I/O to use the MX400 like a plugin on a return track. The reverb itself is always the hardware.", dontSendNotification);
             l->setJustificationType (Justification::topLeft); l->setColour (Label::textColourId, C::text()); l->setColour (Label::backgroundColourId, Colour (0xff1c1c4a));
             l->setSize (460, 280);
             CallOutBox::launchAsynchronously (std::move (l), infoB.getScreenBounds(), nullptr);
         };
 
-        effects.add (new EffectPanel (p, 1, false, [this] { rebuildAll(); })); effects.add (new EffectPanel (p, 2, false, [this] { rebuildAll(); }));
-        effects.add (new EffectPanel (p, 3, false, [this] { rebuildAll(); })); effects.add (new EffectPanel (p, 4, false, [this] { rebuildAll(); }));
+        effects.add (new EffectPanel (p, 1, false)); effects.add (new EffectPanel (p, 2, false));
+        effects.add (new EffectPanel (p, 3, false)); effects.add (new EffectPanel (p, 4, false));
         for (auto* e : effects) addChildComponent (e);
-        surroundFx = std::make_unique<EffectPanel> (p, 1, true, [this] { rebuildAll(); });
+        surroundFx = std::make_unique<EffectPanel> (p, 1, true);
         addChildComponent (surroundFx.get());
-        addChildComponent (routing); addChildComponent (library); addChildComponent (settings);
+        addChildComponent (io); addChildComponent (duck); addChildComponent (depth); addChildComponent (routing); addChildComponent (library); addChildComponent (settings);
 
         gate.onFrame = [this]
         {
-            for (auto* e : effects) if (e->isShowing()) e->graph.repaint();
-            if (surroundFx->isShowing()) surroundFx->graph.repaint();
-            if (const int n = proc.uiRevision(); n != seenRev) { seenRev = n; rebuildAll(); library.refresh(); library.repaint(); progA.repaint(); progB.repaint(); }
+            for (auto* e : effects) e->tick();
+            surroundFx->tick(); routing.tick(); duck.tick(); depth.tick();
+            if (const int n = proc.uiRevision(); n != seenRev) { seenRev = n; rebuildAll(); library.refresh(); library.repaint(); io.refresh(); progA.repaint(); progB.repaint(); }
             settings.tick(); repaint (statusArea);
             if (library.isShowing()) library.refresh();
         };
@@ -922,7 +1090,7 @@ public:
         surroundFx->rebuild();
         progB.setVisible (c == 1);
         library.setDual (c == 1);
-        settings.sync();
+        settings.sync(); settings.rebuildRaw (cur); io.refresh(); depth.repaint();
         showPage (page);
     }
     void showPage (int p)
@@ -930,14 +1098,14 @@ public:
         page = p;
         for (int i = 0; i < 4; ++i) tabBtn[i].setToggleState (i == p, dontSendNotification);
         const int c = proc.getInt ("config", 1);
-        const bool panelPage = p == 0;
-        routing.setVisible (panelPage);
+        const bool panelPage = p == 0 || p == 2;                    // the Surround tab is the same panel with the surround picture
+        routing.setVisible (panelPage && (p == 0 || c == 2)); io.setVisible (panelPage); duck.setVisible (panelPage); depth.setVisible (panelPage);
         const int cur = routing.current;
         for (size_t i = 0; i < (size_t) effects.size(); ++i)
         {
             auto* e = effects[(int) i];
             bool want = panelPage;
-            if (c == 2) want = false;
+            if (c == 2 || p == 2) want = false;
             if (c == 1 && ((cur == 0) != (e->program() == 0))) want = false;
             if (want) e->rebuild(); else e->setVisible (false);
         }
@@ -969,15 +1137,13 @@ public:
         r.removeFromTop (14);
         auto area = r.removeFromTop (790);
         pageArea = area;
-        auto a = area;
-        auto left = a.removeFromLeft (300); a.removeFromLeft (16);
-        routing.setBounds (left.withHeight (area.getHeight()));
-        const int eh = (a.getHeight() - 16) / 2;
-        auto top = a.removeFromTop (eh); a.removeFromTop (16);
-        for (int i = 0; i < effects.size(); ++i) effects[i]->setBounds ((i % 2 == 0) ? top : a.withHeight (eh));
-        const int c = proc.getInt ("config", 1);
-        if (c == 2) surroundFx->setBounds (area.removeFromTop (eh).withLeft (area.getX() + 316));
-        else surroundFx->setBounds (area.withTrimmedLeft (316).withHeight (eh));
+        auto a = area; auto row1 = a.removeFromTop (340); a.removeFromTop (12); auto row2 = a.removeFromTop (278); a.removeFromTop (12); auto row3 = a;
+        routing.setBounds (row1.removeFromLeft (326)); row1.removeFromLeft (12);
+        io.setBounds (row2.removeFromRight (384)); row2.removeFromRight (12); depth.setBounds (row3.removeFromRight (384)); row3.removeFromRight (12);
+        const bool two = proc.config() != Config::Surround && (page == 2 || proc.effectExists (routing.current * 2 + 2));      // no second effect: the ducker gets its place
+        duck.setBounds (two ? row3 : row3.getUnion (row2));
+        for (int i = 0; i < effects.size(); ++i) effects[i]->setBounds (i % 2 == 0 ? row1 : row2);
+        surroundFx->setBounds (row1);
         library.setBounds (area); settings.setBounds (area);
     }
 
@@ -998,7 +1164,7 @@ public:
         const auto uv = proc.unitView();
         const char* mode = uv.product == 2 ? "Dual Stereo" : uv.product == 4 ? "Surround" : "Stereo";
         dot (uv.online, uv.online ? "MX400 connected both ways, " + String (mode) + (uv.current[0].empty() ? String() : ": " + String (uv.current[0])) : proc.inputOpen() ? (uv.status.isEmpty() ? String ("MX400: looking...") : uv.status) : String ("One way: no USB port chosen for the MX400"), C::mint());
-        if (page == 2) paintSurroundPage (g);
+        if (page == 2 && proc.config() != Config::Surround) paintSurroundPage (g);
     }
     void mouseDoubleClick (const MouseEvent& e) override
     {
@@ -1009,13 +1175,11 @@ public:
 private:
     void paintSurroundPage (Graphics& g)
     {
-        auto a = pageArea.removeFromLeft (300);
-        panelBox (g, a.withHeight (pageArea.getHeight()), "Surround");
+        const auto a = routing.getBounds(); panelBox (g, a, "Surround mode");
         g.setColour (C::text()); g.setFont (FontOptions (13.0f));
-        g.drawFittedText ("Surround Hall controls are on the right. They send only while the configuration (top left) is Surround.\n\n"
-                          "Not built yet, because they need an audio engine inside the plugin: per channel level trims, the front to rear depth, the pre mixed 5.1 and stereo downmix modes, and the return ducker. "
-                          "The MX400 itself handles the surround reverb; use your DAW's hardware insert to route audio.",
-                          a.reduced (16, 44), Justification::topLeft, 14);
+        g.drawFittedText ("The MX400 is not in Surround now. Set it on the unit (System > System Config), then choose Surround at the top.\n\n"
+                          "The unit has four surround outputs (L, R, Ls, Rs), one Surround Hall, and separate front and rear mix. It has no centre, LFE or trims per channel.",
+                          a.reduced (13, 44), Justification::topLeft, 14);
     }
     Mx400Processor& proc; std::function<void()> onReset;
     std::unique_ptr<Look> look;
@@ -1023,6 +1187,7 @@ private:
     TextButton cfgBtn[3], tabBtn[4], sendAll, gearB, resetB, infoB;
     OwnedArray<EffectPanel> effects;
     std::unique_ptr<EffectPanel> surroundFx;
+    IoPanel io; DuckPanel duck; DepthPanel depth;
     RoutingPanel routing; LibraryPage library; SettingsPage settings;
     Rectangle<int> headArea, statusArea, tabArea, pageArea;
     int seenRev = -1;

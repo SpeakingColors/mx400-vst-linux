@@ -3,7 +3,7 @@
 #include "../src/core/Mx400Sysex.h"
 struct SimMx400
 {
-    uint8_t dev = 0, product = 3; bool oldProtocol = false, silent = false, oddNames = false, readOnly = false; int cutAfter = -1;
+    uint8_t dev = 0, product = 3; bool oldProtocol = false, silent = false, oddNames = false, readOnly = false; int cutAfter = -1, loadedBank = 1, loadedIndex = 4; bool dumpEnd = true, silentDump = false;
     mx400::ProgramData edit; std::vector<mx400::ProgramData> user, factory; int writes = 0, acks = 0, restored = 0, badFrames = 0;
     std::deque<mx400::Bytes> out;
     SimMx400()
@@ -33,9 +33,11 @@ struct SimMx400
                 if (oldProtocol ? (d[0] == kBankUser && d[1] == 0xFF) : d[0] == kBankEdit) sendProgram(edit, d[0], d[1]);
                 else if (d[0] > 1) nack(6); else if (d[1] >= 99) nack(5); else sendProgram((d[0] ? user : factory)[d[1]], d[0], d[1]);
                 break;
-            case proc::NamesRequest: { if (oddNames) { say(proc::Names, { d[0], 1, 2, 3 }); break; } Bytes b { d[0] }; for (auto& p : d[0] ? user : factory) { for (char c : p.name) b.push_back(uint8_t(c)); b.push_back(0); } say(proc::Names, b); break; }
-            case proc::DumpRequest: say(proc::DumpStart, { 0 }); for (int i = 0; i < 99; ++i) sendProgram(user[size_t(i)], 1, i); say(proc::DumpEnd, { 0 }); break;
-            case proc::Store: { if (readOnly) { nack(0x0C); break; } Reader r { d }; r.u8(); r.u8(); r.u8(); const int i = r.u8(); if (i >= 99) { nack(5); break; } user[size_t(i)] = edit; user[size_t(i)].name = r.str(); ++writes; ack(); break; }
+            case proc::NamesRequest: { if (oddNames) { say(proc::Names, { d[0], 1, 2, 3 }); break; } Bytes b { d[0], 99 }; for (auto& p : d[0] ? user : factory) { for (char c : p.name) b.push_back(uint8_t(c)); b.push_back(0); } say(proc::Names, b); break; }
+            case proc::StateRequest: say(proc::State, { 0x01, 0x12, 0, 0, uint8_t(oldProtocol ? 0 : 1), uint8_t(loadedBank), uint8_t(loadedIndex), 0 }); break;
+            case proc::Load: loadedBank = d[0]; loadedIndex = d[1]; edit = (d[0] ? user : factory)[d[1]]; ack(); break;
+            case proc::DumpRequest: if (silentDump) break; if (m.product != kAny || m.dev != kAny) { nack(4); break; } say(proc::DumpStart, { uint8_t(dumpEnd ? 1 : 1), uint8_t(dumpEnd ? 42 : 41), 0, 0, 0, 0, 0 }); for (int i = 0; i < 99; ++i) sendProgram(user[size_t(i)], 1, i); if (dumpEnd) say(proc::DumpEnd, { 0 }); break;
+            case proc::Store: { if (d.size() < 6) { nack(8); break; } if (d[2] == kBankEdit) { loadedBank = d[0]; loadedIndex = d[1]; edit = (d[0] ? user : factory)[d[1]]; ack(); break; } if (readOnly) { nack(0x0C); break; } if (d.back() != 0 || d[d.size() - 2] != 0) { nack(8); break; } Reader r { d }; r.u8(); r.u8(); r.u8(); const int i = r.u8(); if (i >= 99) { nack(5); break; } user[size_t(i)] = edit; user[size_t(i)].name = r.str(); ++writes; ack(); break; }
             case proc::Rename: { Reader r { d }; r.u8(); const int i = r.u8(); if (i >= 99) { nack(5); break; } user[size_t(i)].name = r.str(); ++writes; ack(); break; }
             case proc::Param: { Reader r { d }; const int id = r.u16(), pos = r.u8(); edit.params[{ pos, id }] = r.num(); break; }
             case proc::ProgramStart: { Reader r { d }; r.u8(); cur = r.u8(); user[size_t(cur)].name = r.str(); ++restored; ack(); break; }

@@ -9,14 +9,14 @@ Free, open source MIDI controller plugin (VST3 and standalone) for the Lexicon M
 <p align="center"><img src="docs/screenshot.png" width="760" alt="MX400 Controller"></p>
 
 ## Status
-Version 0.2, test build. Checked against a simulated unit (348 map checks, 257 SysEx checks, 60 plugin checks), **not yet tested on a real MX400**.
-- **Both ways over USB:** finds the unit, reads the loaded program and all 198 names, follows effect, routing and bypass changes made on the front panel, picks effects and routing by name.
+Version 0.2, test build. Checked against a simulated unit and a simulated audio interface (349 map, 269 SysEx, 1464 value and audio, 105 plugin checks), **not yet tested on a real MX400**.
+- **Real values, both ways:** knobs show ms, seconds, Hz, dB, BPM and note values. Turn a knob here and the unit follows; turn one on the unit and the plugin follows. Double click a value to type one.
+- **Use it like a plugin:** Direct I/O (beta) sends a return track to the MX400 through your audio interface and brings it back. Find my MX400 looks for the right pair, Ping latency measures the round trip and tells the DAW.
+- **Programs:** all names, search, favourites, load, store, rename, delete, and single programs from files, for program A and B. Changes need a backup first, keep a copy of the old program, and are read back and checked.
 - **Backup and restore:** the whole unit into one file. A restore always makes a fresh backup first.
-- **Store and rename** User programs: only after a backup exists. The old program is saved to a file, and the result is read back and checked.
-- **One way over a 5-pin cable:** the MX400 has no MIDI OUT, so there the plugin can only send (CC and program change).
-- No setting is sent when a project loads, unless you switch on Recall on load.
-
-Not there yet: knobs show raw values from 0 to 127, not milliseconds or Hz, and do not move to the values read from the unit. In Dual Stereo, stored programs and names are those of program A. Graphs are illustrations. Surround trims, ducker and direct I/O are not built.
+- **Return ducker** in time with the DAW, and **surround to stereo depth**.
+- **Your setup is remembered:** ports, channels and wiring are chosen once. Each project keeps its own too. Recall on load puts a project's sound back on the unit.
+- **One way over a 5-pin cable:** the MX400 has no MIDI OUT, so there the plugin can only send (CC and program change), and the unit rounds the values.
 
 ## Download
 See [Releases](../../releases). One zip per release: Windows and macOS installers, Linux Flatpak and .vst3, PDF manual.

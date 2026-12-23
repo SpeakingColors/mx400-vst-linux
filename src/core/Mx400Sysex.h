@@ -20,9 +20,9 @@ namespace mx400
 {
 namespace proc
 {
-enum : uint8_t { Who = 0x01, WhoReply = 0x02, DumpRequest = 0x18, DumpStart = 0x19, DumpEnd = 0x1B, NamesRequest = 0x21, Names = 0x22,
+enum : uint8_t { Who = 0x01, WhoReply = 0x02, StateRequest = 0x08, State = 0x09, DumpRequest = 0x18, DumpStart = 0x19, DumpEnd = 0x1B, NamesRequest = 0x21, Names = 0x22,
                  Rename = 0x29, ProgramRequest = 0x2A, ProgramStart = 0x2B, ProgramEnd = 0x2C, ProgramParams = 0x2D,
-                 Store = 0x39, Param = 0x41, Changed = 0x70, Ack = 0x7E, Nack = 0x7F };
+                 Load = 0x38, Store = 0x39, Param = 0x41, Changed = 0x70, Ack = 0x7E, Nack = 0x7F };
 }
 namespace prm { enum : int { EffectType = 3136, Bypass = 3137, Mix = 3138, Routing = 3140 }; }
 constexpr uint8_t kAny = 0x7F, kFamily = 0x1A;
@@ -94,6 +94,8 @@ struct Reader
 using ParamId = std::pair<int, int>;                               // position (0 global, 1 program, 2 effect 1, 3 effect 2), id
 using ParamSet = std::map<ParamId, uint32_t>;
 
+// what the unit says about itself: firmware, protocol and which program is loaded (index 0..98)
+struct UnitState { int major = 0, minor = 0, protocol = 1, bank = -1, index = -1; };
 struct ProgramData { int bank = 0, index = 0; std::string name; ParamSet params; std::vector<Bytes> raw; };
 
 // Newer units put a position byte in each entry, older ones do not: only one of the two readings uses every byte.
@@ -108,16 +110,30 @@ inline bool readParams(const Bytes& d, ParamSet& out)
     return false;
 }
 
-// The names reply is a run of zero-ended strings after a short header. Empty when it does not look like 99 names.
+// The names reply: bank, how many, then that many zero-ended names. Empty when it does not add up to 99 names.
 inline std::vector<std::string> readNames(const Bytes& d)
 {
-    size_t i = 0; while (i < d.size() && d[i] < 32) ++i;
-    std::vector<std::string> v; std::string cur;
-    for (; i < d.size(); ++i) { if (d[i] == 0) { v.push_back(cur); cur.clear(); } else if (d[i] < 32 || d[i] > 126) return {}; else cur += char(d[i]); }
-    if (! cur.empty()) v.push_back(cur);
-    if (v.size() != size_t(kPrograms)) return {};
-    return v;
+    Reader r { d }; r.u8(); const int n = r.u8(); if (n != kPrograms) return {};
+    std::vector<std::string> v; for (int k = 0; k < n && r.ok; ++k) v.push_back(cleanName(r.str()));
+    return r.ok ? v : std::vector<std::string>();
 }
+
+// A single program from a .syx file (start, parameters, end).
+inline bool readProgramFile(const std::vector<Bytes>& msgs, ProgramData& p, int& product)
+{
+    SxMsg m; int stage = 0; if (msgs.size() < 3 || msgs.size() > 12) return false;
+    for (auto& b : msgs)
+    {
+        if (! sxParse(b, m) || m.family != kFamily) return false;
+        if (m.proc == proc::ProgramStart && stage == 0) { Reader r { m.data }; r.u8(); r.u8(); p.name = r.str(); if (! r.ok) return false; product = m.product; stage = 1; }
+        else if (m.proc == proc::ProgramParams && stage == 1) { if (! readParams(m.data, p.params)) return false; stage = 2; }
+        else if (m.proc == proc::ProgramEnd && stage == 2) stage = 3;
+        else return false;
+    }
+    p.raw = msgs; return stage == 3 && ! p.params.empty();
+}
+// What "delete" leaves behind: the unit has no empty slots, so the slot keeps a valid program that does nothing: both effects bypassed.
+inline ProgramData emptied(ProgramData p) { p.name = "Empty"; for (auto& e : p.params) if (e.first.second == prm::Bypass) e.second = 1; return p; }
 
 inline const char* nackText(int code)
 {
@@ -144,7 +160,7 @@ inline const std::vector<EffectType>& effectTypes(MapKind k)
         { 1117, "Small Hall", "Small Hall" }, { 1118, "Large Hall", "Large Hall" }, { 1119, "Small Plate", "Small Plate" }, { 1120, "Large Plate", "Large Plate" }, { 1121, "Chamber", "Chamber" }, { 1122, "Room", "Room" }, { 1123, "Studio", "Studio" }, { 1124, "Ambience", "Ambience" },
         { 1125, "Vocal Hall", "Vocal Hall" }, { 1126, "Vocal Plate", "Vocal Plate" }, { 1127, "Drum Hall", "Drum Hall" }, { 1128, "Drum Plate", "Drum Plate" }, { 1129, "Arena", "Arena" }, { 1130, "Gated", "Gated" }, { 1131, "Reverse", "Reverse" }, { 1132, "Spring", "Spring" },
         { 1032, "Studio Delay", "Studio Delay" }, { 1033, "Mono Delay", "Mono Delay" }, { 1034, "Tape Delay", "Tape Delay" }, { 1035, "Pong Delay", "Pong Delay" }, { 1036, "Modulated Delay", "Modulated Delay" }, { 1037, "Reverse Delay", "Reverse Delay" },
-        { 872, "Chorus", "Chorus" }, { 873, "Flanger", "Flanger" }, { 874, "Phaser", "Phaser" }, { 875, "Tremolo / Pan", "Tremolo / Pan" }, { 876, "Rotary", "Rotary" }, { 877, "Vibrato", "Vibrato" }, { 878, "Pitch Shift", "Pitch Shift" }, { 879, "Detune", "Detune" }, { 1408, "De Esser", "De Esser" } };
+        { 872, "Chorus", "Chorus" }, { 873, "Flanger", "Flanger" }, { 874, "Phaser", "Phaser" }, { 875, "Tremolo / Pan", "Tremolo / Pan" }, { 876, "Rotary", "Rotary" }, { 877, "Vibrato", "Vibrato" }, { 878, "Pitch Shift", "Pitch Shift" }, { 879, "Detune", "Detune" }, { 1408, "De Esser", "De Esser" }, { 193, "Compressor", "Compressor" } };
     static const std::vector<EffectType> surround { { 1144, "Surround Hall", "Surround Hall" } };
     return k == MapKind::Stereo ? stereo : k == MapKind::DualStereo ? half : surround;
 }
@@ -157,13 +173,14 @@ inline int routingFromValue(uint32_t v) { return v >= 1536 && v <= 1540 ? int(v)
 struct BackupCheck { bool ok = false; int programs = 0; std::string why; };
 inline BackupCheck checkBackup(const std::vector<Bytes>& msgs)
 {
-    BackupCheck c; SxMsg m;
+    BackupCheck c; SxMsg m; int announced = 0;
     if (msgs.size() < 3) { c.why = "too short"; return c; }
     for (size_t i = 0; i < msgs.size(); ++i)
     {
         if (! sxParse(msgs[i], m) || m.family != kFamily) { c.why = "message " + std::to_string(i + 1) + " is not a valid MX400 message"; return c; }
         if (i == 0 && m.proc != proc::DumpStart) { c.why = "it does not start like an MX400 backup"; return c; }
-        if (i + 1 == msgs.size() && m.proc != proc::DumpEnd) { c.why = "the end is missing"; return c; }
+        if (i == 0) { Reader r { m.data }; announced = r.u16(); }
+        if (i + 1 == msgs.size() && m.proc != proc::DumpEnd && (announced == 0 || size_t(announced) + 1 != msgs.size())) { c.why = "the end is missing"; return c; }
         if (m.proc == proc::ProgramStart) ++c.programs;
     }
     if (c.programs == 0) { c.why = "it holds no programs"; return c; }
@@ -184,7 +201,7 @@ public:
     bool online() const { return ! units.empty(); }
     const std::vector<Unit>& found() const { return units; }
     size_t waiting() const { return jobs.size(); }
-    void reset() { jobs.clear(); units.clear(); pending.clear(); }
+    void reset() { jobs.clear(); units.clear(); pending.clear(); protocols.clear(); }
 
     // read only
     void identify(Done done = {})
@@ -192,7 +209,20 @@ public:
         Job j; j.out = { SxMsg { kAny, kAny, kAny, proc::Who, { 0, 0, 0 } } }; j.timeout = 700; j.collect = true;
         auto got = std::make_shared<std::vector<Unit>>();
         j.onMsg = [got] (const SxMsg& m, const Bytes&) { if (m.proc == proc::WhoReply && m.family == kFamily && (m.product == 2 || m.product == 3 || m.product == 4)) { for (auto& u : *got) if (u.dev == m.dev && u.product == m.product) return Step::Used; got->push_back({ m.dev, m.product }); return Step::Used; } return Step::Ignore; };
-        j.done = [this, got, done] (bool, const std::string&) { units = *got; std::sort(units.begin(), units.end(), [] (const Unit& a, const Unit& b) { return a.dev < b.dev; }); if (done) done(! units.empty(), units.empty() ? "no answer" : ""); };
+        j.done = [this, got, done] (bool, const std::string&) { units = *got; std::sort(units.begin(), units.end(), [] (const Unit& a, const Unit& b) { return a.dev < b.dev; }); protocols.assign(units.size(), 1); if (done) done(! units.empty(), units.empty() ? "no answer" : ""); };
+        jobs.push_back(std::move(j));
+    }
+    void readState(int unit, std::function<void(bool, const UnitState&)> cb)
+    {
+        Job j; j.out = { msg(unit, proc::StateRequest, {}) }; j.timeout = 1000; auto st = std::make_shared<UnitState>();
+        j.onMsg = [st] (const SxMsg& m, const Bytes&)
+        {
+            if (m.proc != proc::State) return Step::Ignore;
+            Reader r { m.data }; auto bcd = [] (int v) { return (v >> 4) * 10 + (v & 15); };
+            st->major = bcd(r.u8()); st->minor = bcd(r.u8()); r.u8(); r.u8(); st->protocol = r.u8(); st->bank = r.u8(); st->index = r.u8();
+            return r.ok ? Step::Finished : Step::Fail;
+        };
+        j.done = [this, unit, st, cb] (bool ok, const std::string&) { if (ok && unit < int(protocols.size())) protocols[size_t(unit)] = st->protocol; if (cb) cb(ok, *st); };
         jobs.push_back(std::move(j));
     }
     void readProgram(int unit, int bank, int index, std::function<void(bool, const ProgramData&, const std::string&)> cb)
@@ -227,20 +257,42 @@ public:
     }
     void backup(int unit, std::function<void(int)> progress, std::function<void(bool, const std::vector<Bytes>&, const std::string&)> cb)
     {
-        Job j; j.out = { msg(unit, proc::DumpRequest, { 0 }) }; j.timeout = 8000;
-        auto all = std::make_shared<std::vector<Bytes>>();
-        j.onMsg = [all, progress] (const SxMsg& m, const Bytes& raw)
+        (void) unit; Job j; j.out = { SxMsg { kAny, kFamily, kAny, proc::DumpRequest, { 0 } } }; j.timeout = 8000;       // the whole MX400: every configuration
+        auto all = std::make_shared<std::vector<Bytes>>(); auto total = std::make_shared<int>(0);
+        j.onMsg = [all, total, progress] (const SxMsg& m, const Bytes& raw)
         {
             if (all->empty() && m.proc != proc::DumpStart) return Step::Ignore;
+            if (all->empty()) { Reader r { m.data }; *total = r.u16(); }
             all->push_back(raw); if (progress) progress(int(all->size()));
-            return m.proc == proc::DumpEnd ? Step::Finished : Step::Used;
+            return m.proc == proc::DumpEnd || (*total > 0 && int(all->size()) == *total + 1) ? Step::Finished : Step::Used;
         };
         j.done = [all, cb] (bool ok, const std::string& why) { const auto c = checkBackup(*all); cb(ok && c.ok, *all, ! ok ? why : c.why); };
         jobs.push_back(std::move(j));
     }
 
+    // loads a program into the edit buffer, like turning the program knob
+    void load(int unit, int bank, int index, Done done)
+    {
+        Job j; j.timeout = 2500; j.onMsg = ackStep; j.done = std::move(done);
+        j.out = { protocolOf(unit) >= 1 ? msg(unit, proc::Store, { uint8_t(bank), uint8_t(index), kBankEdit, 0, 0, 1 }) : msg(unit, proc::Load, { uint8_t(bank), uint8_t(index) }) };
+        jobs.push_back(std::move(j));
+    }
+
     // these change the unit's memory
-    void store(int unit, int slot, const std::string& name, Done done) { Bytes d { kBankEdit, 0, kBankUser, uint8_t(slot) }; putName(d, name); write(unit, proc::Store, d, slot, name, std::move(done)); }
+    void store(int unit, int slot, const std::string& name, Done done) { Bytes d { kBankEdit, 0, kBankUser, uint8_t(slot) }; putName(d, name); d.push_back(0); write(unit, proc::Store, d, slot, name, std::move(done)); }
+    // Puts a whole program into a user slot (undo of a store, or an emptied slot) and reads it back.
+    void writeProgram(int unit, int slot, const ProgramData& p, Done done)
+    {
+        if (slot < 0 || slot >= kPrograms || p.params.empty()) { done(false, "bad program"); return; }
+        Bytes a { kBankUser, uint8_t(slot) }; putName(a, p.name); a.push_back(0); a.push_back(2);
+        Bytes b; putU16(b, int(p.params.size())); for (auto& e : p.params) { putU16(b, e.first.second); if (protocolOf(unit) >= 1) b.push_back(uint8_t(e.first.first)); putNum(b, e.second); }
+        auto msgs = std::make_shared<std::vector<Bytes>>(std::vector<Bytes> { sxBuild(msg(unit, proc::ProgramStart, a)), sxBuild(msg(unit, proc::ProgramParams, b)), sxBuild(msg(unit, proc::ProgramEnd, {})) });
+        restoreStep(msgs, 0, {}, [this, unit, slot, p, done] (bool ok, const std::string& why)
+        {
+            if (! ok) { done(false, why); return; }
+            readProgram(unit, kBankUser, slot, [p, done] (bool ok2, const ProgramData& r, const std::string& w) { const bool same = ok2 && r.params == p.params && cleanName(r.name) == cleanName(p.name); done(same, same ? cleanName(r.name) : ok2 ? "the program read back differently" : w); });
+        });
+    }
     void rename(int unit, int slot, const std::string& name, Done done) { Bytes d { kBankUser, uint8_t(slot) }; putName(d, name); write(unit, proc::Rename, d, slot, name, std::move(done)); }
     void restore(std::vector<Bytes> msgs, std::function<void(int, int)> progress, Done done)
     {
@@ -285,7 +337,7 @@ public:
         if (! pending.empty() && nowMs >= nextParam)
         {
             const auto p = pending.front(); pending.pop_front(); nextParam = nowMs + 15;
-            Bytes d; putU16(d, p.id.second); d.push_back(uint8_t(p.id.first)); putNum(d, p.value); send(sxBuild(msg(p.unit, proc::Param, d)));
+            Bytes d; putU16(d, p.id.second); if (protocolOf(p.unit) >= 1) d.push_back(uint8_t(p.id.first)); putNum(d, p.value); send(sxBuild(msg(p.unit, proc::Param, d)));
         }
     }
 private:
@@ -294,6 +346,7 @@ private:
     struct Pending { int unit; ParamId id; uint32_t value; };
 
     SxMsg msg(int unit, uint8_t p, Bytes d) const { const Unit u = unit >= 0 && unit < int(units.size()) ? units[size_t(unit)] : Unit {}; return { u.dev, kFamily, u.product, p, std::move(d) }; }
+    int protocolOf(int unit) const { return unit >= 0 && unit < int(protocols.size()) ? protocols[size_t(unit)] : 1; }
     int unitOf(const SxMsg& m) const { for (size_t i = 0; i < units.size(); ++i) if (units[i].dev == m.dev && units[i].product == m.product) return int(i); return 0; }
     void finish(bool ok, const std::string& why) { auto d = std::move(jobs.front().done); jobs.pop_front(); if (d) d(ok, why); }
     void pushNext(Job j) { jobs.push_front(std::move(j)); }
@@ -331,7 +384,7 @@ private:
     }
 
     std::function<void(const Bytes&)> send;
-    std::vector<Unit> units;
+    std::vector<Unit> units; std::vector<int> protocols;
     std::deque<Job> jobs;
     std::deque<Pending> pending;
     uint64_t nextParam = 0;

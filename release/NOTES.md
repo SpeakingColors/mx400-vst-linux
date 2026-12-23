@@ -1,16 +1,18 @@
 **MX400 Controller v0.2.0 (test build)**
 
-New: it now talks both ways with a Lexicon MX400 over USB.
-- Reads the loaded program and all program names, and follows effect, routing and bypass changes made on the front panel.
-- Pick effects and routing by name.
+Use a Lexicon MX400 almost like a plugin: control it both ways over USB, and send a return track through it.
+- Knobs show real values (ms, Hz, dB, BPM) and follow the unit's front panel.
+- Browse, load, store, rename and delete programs, for program A and B. The old program is always kept in a file first.
 - Back up the whole unit into one file, and restore it.
-- Store and rename User programs. The old one is saved first, and the result is read back and checked.
+- Direct I/O (beta): the plugin sends the track to the MX400 through your interface and brings it back. Find my MX400 looks for the pair, Ping latency lets the DAW make up for the delay.
+- Return ducker, and surround to stereo depth.
+- Your ports and wiring are remembered.
+- Fixed: Dual Stereo projects could lose all their settings when opened again. Those projects open correctly now.
 
 **Read this first**
 - Tested against a simulated unit, **not yet on a real MX400**. Start with the read-only steps in docs/CAPTURE-GUIDE.md and make a backup.
 - Two-way needs the USB cable. The MX400 has no MIDI OUT, so a 5-pin cable can only send.
-- Knobs still show raw values from 0 to 127 and do not follow the unit.
-- Not built yet: surround trims, ducker, direct I/O.
+- Direct I/O adds delay (the ping shows how much). The DAW makes up for it in playback, not when you play live.
 - Projects saved with v0.1 still load.
 
 One zip: installers for Windows (.exe) and macOS (.pkg), Linux (Flatpak extension and a plain .vst3), the PDF manual, INSTALL.txt and SHA-256 sums. The installers are unsigned.

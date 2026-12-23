@@ -1,5 +1,5 @@
 # Intro
-MX400 Controller is a free, open source plugin that controls a Lexicon MX400 hardware effects unit from inside your DAW or as a standalone app. It does not process audio: your sound goes through the hardware, the plugin sends and reads settings.
+MX400 Controller is a free, open source plugin that controls a Lexicon MX400 hardware effects unit from inside your DAW or as a standalone app. The effects are always the hardware: the plugin controls it and can carry your sound to it and back.
 Not affiliated with or endorsed by the maker of the MX400. The name is used for compatibility only.
 Version 0.2 is a test build. It has been tested against a simulated unit, not yet on a real one. Make a backup before you store or restore anything.
 
@@ -8,25 +8,44 @@ Version 0.2 is a test build. It has been tested against a simulated unit, not ye
 2. Open the plugin. In Settings, choose the MX400 as output and as input. The status at the top right says when it is connected both ways.
 3. Library: press Read loaded program to show what the unit holds, and Read names to fill the grid with its program names.
 4. Library: press Back up the MX400 once and keep the file.
-5. Panel: pick effects and routing from the lists, and turn the knobs. On the unit, MIDI CC Receive and MIDI Program Receive must be on, and MIDI Channel A (and B) must match the plugin.
+5. Panel: pick effects and routing from the lists, and turn the knobs. Both sides follow each other.
+6. Your ports, channels and wiring are remembered: the next copy of the plugin starts with them.
+
+# Panel
+- The box above a knob shows the real value. Double click it to type one: 140 bpm, 2.5s, 1/8d, 4k. The mouse wheel moves one step, with Shift ten.
+- Tempo: click in time with the music, the Tempo knob follows.
+- The pictures use the real values: decay time, echoes, modulation speed, compressor curve.
+- Return ducker: lowers the sound that comes back in time with the DAW, so the kick has room. Works while the DAW plays. Drag the curve for depth.
+- Surround to stereo depth: folds the four surround outputs into stereo, front close and rear far. It needs the Surround configuration and a rear return.
+
+# Using it on a return track (Direct I/O, beta)
+1. Load the plugin alone on a return track. On the Panel, choose Direct I/O.
+2. Turn your monitors down and press Find my MX400. It plays a short quiet sweep out of each pair of your interface and keeps the pair that answers. Or choose the pairs yourself and press Ping latency.
+3. Set Mix 1 and Mix 2 to 99, so only the effect comes back.
+- The interface has to allow the plugin next to the DAW, at the same sample rate, and its own mixer (TotalMix for RME) has to pass the pair 1:1.
+- The round trip adds delay. The DAW makes up for it in playback, not for live playing. Smaller buffers make it shorter.
+- The DAW's own hardware insert works too: choose DAW insert and put this plugin behind it.
 
 # Library
 - Double click a program to load it on the unit. Right click marks a favourite.
 - Store here puts the loaded sound into the selected User program. The old program is saved to a file first, and the result is read back and checked.
+- Search shows only programs whose name or note holds your text.
+- Delete: the MX400 has no empty programs, so this leaves one called Empty with both effects bypassed.
+- Put file here puts one saved program into the selected slot. Copies of replaced programs are kept, so you can go back.
+- In Dual Stereo choose Program A or Program B first.
 - Rename changes the name of the selected User program.
 - Back up the MX400 saves everything the unit holds into one file. Restore a backup puts it back and replaces everything on the unit; a fresh backup is made first. Do not switch the unit off while it runs.
 - Store, Rename and Restore stay off until a backup exists or the unit is connected.
 
 # Safety
-No setting is sent when a project opens. When the ports open, the plugin only asks the unit who it is and what is loaded. SEND ALL sends only the controls you have touched. "Recall on load" (off by default) does the same when a project opens. Manual mode sends only when you press SEND ALL.
+No setting is sent when a project opens. When the ports open, the plugin only asks the unit who it is and what is loaded. SEND ALL sends only the controls you have touched. "Recall on load" (off by default) puts the project's whole sound on the unit when it opens. Manual mode sends only when you press SEND ALL.
 
 # Recommendations
 - Use the Normal send rate; switch to Slow if the unit misses messages.
 - Close other MX400 software: on Windows only one program can use the port at a time.
 
 # Limits in this version
-- Knobs show raw values from 0 to 127, not milliseconds or Hz, and do not move to the values read from the unit. Effects, routing and bypass do follow it.
-- In Dual Stereo, names, Store and Rename work on program A.
-- The graphs are illustrations, not calibrated to the unit.
-- Not built yet: surround channel trims, return ducker, direct I/O and latency ping.
+- Tested with a simulated unit and a simulated interface only.
+- Over a 5-pin cable the unit rounds the values: the exact ones need USB.
+- Trims per surround channel do not exist on the MX400, so they are not here.
 - Standalone app is built for Windows and macOS; on Linux use the plugin.

@@ -22,7 +22,7 @@ int main()
 {
     // ---- map: spot checks against the printed pages ----
     const auto& ds = dualStereoMap();
-    CHECK(ds.effects.size() == 31);
+    CHECK(ds.effects.size() == 32);
     CHECK(std::string(cell(ds, "Small Hall", "p2")) == "Decay / Mid RT");
     CHECK(std::string(cell(ds, "Gated", "p3")) == "Diffusion");
     CHECK(std::string(cell(ds, "Spring", "p3")) == "Boing");

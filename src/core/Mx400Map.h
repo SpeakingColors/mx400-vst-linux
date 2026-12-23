@@ -104,6 +104,8 @@ inline const Map& dualStereoMap()
             { "Pitch Shift",    "Modulation", { "Mix", "Bypass", nullptr, "Shift Amount", "Down/Up Shift", "High Pass Filter", nullptr } },
             { "Detune",         "Modulation", { "Mix", "Bypass", nullptr, "Shift Amount", "Shift Amount", "Stereo Spread", nullptr } },
             { "De Esser",       "Dynamics",   { "Mix", "Bypass", nullptr, "Ratio", "Frequency", "Bandwidth", nullptr } },
+            // not in the printed map: the unit's own effect list has it, so its CC numbers are assumed from the order of its controls
+            { "Compressor",     "Dynamics",   { "Mix", "Bypass", nullptr, "Threshold", "Ratio", "Gain", nullptr } },
         },
         {
             { "assignA",    "Assign A",    { 26, 29 } },
