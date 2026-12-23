@@ -24,7 +24,7 @@ if(MX400_BUILD_PLUGIN)
     FetchContent_MakeAvailable(juce)
   endif()
   include(FetchContent)
-  FetchContent_Declare(cat_ui GIT_REPOSITORY https://github.com/SpeakingColors/cat-ui GIT_TAG 66e91c060d651273eaf3ee9802c4916f0fd1e6da)
+  FetchContent_Declare(cat_ui GIT_REPOSITORY https://github.com/SpeakingColors/cat-ui GIT_TAG 1d4a178495bd60867160cf737dfc72992dc78658)
   FetchContent_MakeAvailable(cat_ui)
   # CLAP version of the plugin (MIT licensed wrapper), pinned to one commit
   FetchContent_Declare(clap_juce GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions GIT_TAG cacbc07d54a86f35c2c4430ab37cdb57b6b746da)
