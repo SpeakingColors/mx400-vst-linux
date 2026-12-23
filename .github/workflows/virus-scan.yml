@@ -1,0 +1,39 @@
+# Runs Microsoft Defender over the published release, piece by piece, and reports what it says. Started by hand.
+name: virus scan
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release to scan (for example v0.2.1)'
+        required: true
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Scan every piece with Microsoft Defender
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Set-Service WinDefend -StartupType Automatic; Start-Service WinDefend
+          $mp = (Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1).FullName
+          if (-not $mp) { $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
+          & $mp -SignatureUpdate | Out-Null
+          $s = Get-MpComputerStatus; Write-Output "::notice::Defender $($s.AMProductVersion), signatures $($s.AntivirusSignatureVersion) of $($s.AntivirusSignatureLastUpdated), service on: $($s.AMServiceEnabled)"
+          $w = "$env:RUNNER_TEMP\scan"; New-Item -ItemType Directory $w | Out-Null; Set-Location $w
+          Set-Content eicar.txt ('X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*') -NoNewline
+          function Scan($f) { $o = & $mp -Scan -ScanType 3 -File $f -DisableRemediation 2>&1 | Out-String; $c = $LASTEXITCODE; $t = ([regex]::Matches($o, 'Threat\s+:\s*(.+)') | ForEach-Object { $_.Groups[1].Value.Trim() }) -join ', '; $n = Split-Path $f -Leaf; Write-Output "::notice::$n : exit $c $(if ($c -eq 0) { 'clean' } else { 'FLAGGED ' + $t })"; Write-Output $o }
+          Scan "$w\eicar.txt"
+          gh release download $env:TAG -R $env:REPO -D dl -p '*.zip'
+          $zip = (Get-ChildItem dl\*.zip)[0].FullName; Scan $zip
+          Expand-Archive $zip out
+          Get-ChildItem out -Recurse -File | Where-Object { $_.Length -gt 200000 } | ForEach-Object { Scan $_.FullName }
+          $setup = (Get-ChildItem out -Recurse -Filter *Setup.exe)[0].FullName
+          Start-Process -Wait -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          foreach ($d in "$env:CommonProgramFiles\VST3", "$env:CommonProgramFiles\CLAP", "$env:ProgramFiles\Studio 87") { Get-ChildItem $d -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 200000 } | ForEach-Object { Scan $_.FullName } }
+          exit 0
