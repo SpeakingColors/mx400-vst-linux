@@ -27,7 +27,8 @@ Mx400Processor::Mx400Processor()
                                 .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       juce::Thread ("MX400 sender"),
       apvts (*this, nullptr, "MX400", makeLayout()),
-      touched (mxp::table().size())
+      touched (mxp::table().size()),
+      fromUnit (mxp::table().size())
 {
     const auto& t = mxp::table();
     raw.resize (t.size());
@@ -36,17 +37,26 @@ Mx400Processor::Mx400Processor()
     {
         raw[i] = apvts.getRawParameterValue (t[i].id);
         touched[i].store (false);
+        fromUnit[i].store (-1);
         lastSeen[i] = (int) (raw[i]->load() + 0.5f);
         if (t[i].key == "bank") idxBank[t[i].program] = (int) i;
         if (t[i].key == "prog") idxProg[t[i].program] = (int) i;
     }
     refreshAtomics();
+    link.onParam = [this] (int unit, ParamId id, uint32_t v)
+    {
+        { const juce::ScopedLock sl (viewLock); if (unit < 2) view.params[unit][id] = v; }
+        if (id.second == prm::EffectType) { rereadAt = juce::Time::getMillisecondCounterHiRes() + 300.0; rereadApply = true; }   // a new effect brings new settings
+        else if (id.second == prm::Bypass || id.second == prm::Routing) { applyPending = true; triggerAsyncUpdate(); }
+    };
+    link.onChanged = [this] { rereadAt = juce::Time::getMillisecondCounterHiRes() + 400.0; rereadApply = true; };
     startThread();
 }
 
 Mx400Processor::~Mx400Processor()
 {
     stopThread (2000);
+    cancelPendingUpdate();
     const juce::ScopedLock pl (portLock);
     if (midiIn) midiIn->stop();
     midiIn.reset();
@@ -229,6 +239,7 @@ void Mx400Processor::serviceOnce()
         const int v = (int) (raw[i]->load() + 0.5f);
         if (v == lastSeen[i]) continue;
         lastSeen[i] = v;
+        if (fromUnit[i].exchange (-1) == v) continue;  // this came from the MX400: it already has it
         touched[i].store (true);
         if (manual.load()) continue;                   // manual mode: only "Send all" sends
         if (t[i].kind == mxp::Kind::Program) progChanged[t[i].program] = true;
@@ -236,8 +247,241 @@ void Mx400Processor::serviceOnce()
     }
     for (int pr = 0; pr < 2; ++pr) if (progChanged[pr]) sendProgram (pr);
 
+    serviceLink();
+    if (exclusive) return;                             // a backup or restore is running: controls wait
     MidiMsg m;
-    while (queue.pop (now, m)) emit (m);
+    while (queue.pop (now, m))
+    {
+        emit (m);
+        if ((m.b[0] & 0xF0) == 0xC0 && linkUp.load()) { rereadAt = juce::Time::getMillisecondCounterHiRes() + 600.0; rereadApply = true; }
+    }
+}
+
+// ---- the two-way link (sender thread) -----------------------------------------------------
+
+void Mx400Processor::sendSysex (const Bytes& b)
+{
+    if (testOut) testOut (b);
+    else { const juce::ScopedLock sl (outLock); if (midiOut) midiOut->sendMessageNow (juce::MidiMessage (b.data(), (int) b.size())); }
+    ++sent;
+    const juce::ScopedLock sl (logLock);
+    log.push_back ("SysEx " + toHex (b, 12));
+    while (log.size() > 40) log.pop_front();
+}
+
+void Mx400Processor::serviceLink()
+{
+    const double ms = juce::Time::getMillisecondCounterHiRes();
+    const bool open = testLink.load() || (routeMode.load() != HostOut && outOpen.load() && inOpen.load());
+    if (open != portsWereOpen)
+    {
+        portsWereOpen = open; link.reset(); linkUp = false; reach = 0; exclusive = false; rereadAt = 0;
+        { const juce::ScopedLock sl (viewLock); view = {}; }
+        probesLeft = open ? 3 : 0; nextProbe = ms; ++uiRev;
+    }
+    std::vector<std::function<void()>> todo; std::vector<Bytes> in;
+    { const juce::ScopedLock sl (inLock); todo.swap (commands); in.swap (incoming); }
+    if (! open) { if (! todo.empty()) say ("Choose the MX400's USB ports (out and in) in Settings first.", true); return; }
+    for (auto& f : todo) f();
+
+    if (probesLeft > 0 && ms >= nextProbe && ! link.online())
+    {
+        --probesLeft; nextProbe = ms + 2500.0;
+        link.identify ([this] (bool ok, const std::string&)
+        {
+            const auto units = link.found();
+            linkUp = ok; reach = juce::jmin (2, (int) units.size());
+            {
+                const juce::ScopedLock sl (viewLock);
+                view.online = ok; view.units = (int) units.size(); view.product = ok ? units[0].product : 0; view.failed = ! ok;
+                view.status = ok ? juce::String ("Connected") : juce::String ("No answer. Two-way needs the MX400's USB cable: it has no MIDI OUT socket.");
+            }
+            ++uiRev;
+            if (ok) { probesLeft = 0; readCurrentPrograms (wrapperType == wrapperType_Standalone); }
+        });
+    }
+    if (rereadAt > 0 && ms >= rereadAt && ! exclusive) { rereadAt = 0; const bool a = rereadApply; rereadApply = false; if (link.online()) readCurrentPrograms (a); }
+
+    const auto t = (uint64_t) ms;
+    for (auto& b : in) link.receive (b, t);
+    link.tick (t);
+}
+
+void Mx400Processor::readCurrentPrograms (bool apply)
+{
+    for (int u = 0; u < reach.load(); ++u)
+        link.readCurrent (u, [this, u, apply] (bool ok, const ProgramData& p, const std::string& why)
+        {
+            if (! ok) { say ("Could not read the loaded program: " + juce::String (why), true); return; }
+            { const juce::ScopedLock sl (viewLock); view.current[u] = cleanName (p.name); view.params[u] = p.params; }
+            ++uiRev;
+            if (apply) { applyPending = true; triggerAsyncUpdate(); }
+        });
+}
+
+void Mx400Processor::runBackup (std::function<void (bool)> then)
+{
+    setBusy (true); say ("Backup: asking the MX400 for everything it holds...");
+    link.backup (0, [this] (int n) { if (n % 10 == 0) say ("Backup: " + juce::String (n) + " messages received"); },
+        [this, then] (bool ok, const std::vector<Bytes>& msgs, const std::string& why)
+        {
+            juce::File f;
+            if (ok)
+            {
+                backupDir().createDirectory();
+                f = backupDir().getChildFile ("MX400-backup-" + juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S") + ".syx").getNonexistentSibling();
+                const auto all = joinSyx (msgs); bool read = false;
+                ok = f.replaceWithData (all.data(), all.size());
+                const auto back = readSyxFile (f, read);                      // only called saved once it opens again
+                ok = ok && read && joinSyx (back) == all && checkBackup (back).ok;
+                if (! ok) f.deleteFile();
+            }
+            setBusy (false);
+            if (ok) say ("Backup saved: " + f.getFileName() + " (" + juce::String (checkBackup (msgs).programs) + " programs)");
+            else say ("Backup not made: " + juce::String (why.empty() ? "the file could not be written" : why.c_str()), true);
+            if (then) then (ok);
+        });
+}
+
+void Mx400Processor::connectUnit() { post ([this] { link.reset(); linkUp = false; reach = 0; probesLeft = 1; nextProbe = 0; say ("Looking for the MX400..."); }); }
+#define MX_NEEDS_LINK if (! link.online()) { say ("Not connected to the MX400.", true); return; } if (exclusive) { say ("Wait: a backup or restore is running.", true); return; }
+void Mx400Processor::readUnit() { post ([this] { MX_NEEDS_LINK readCurrentPrograms (true); say ("Reading the loaded program..."); }); }
+void Mx400Processor::backupUnit() { post ([this] { MX_NEEDS_LINK runBackup ({}); }); }
+
+void Mx400Processor::fetchNames()
+{
+    post ([this]
+    {
+        MX_NEEDS_LINK
+        say ("Reading the program names...");
+        for (int b = 0; b < 2; ++b)
+            link.readBankNames (0, b, [this, b] (bool ok, const std::vector<std::string>& n, const std::string& why)
+            {
+                if (! ok) { say ("Could not read the names: " + juce::String (why), true); return; }
+                { const juce::ScopedLock sl (viewLock); view.names[b] = n; }
+                say (b == 0 ? "Factory names read" : "Factory and user names read");
+            });
+    });
+}
+
+void Mx400Processor::storeProgram (int program, const juce::String& name)
+{
+    post ([this, slot = program - 1, nm = cleanName (name.toStdString())]
+    {
+        MX_NEEDS_LINK
+        if (! hasBackup()) { say ("Make a backup first, then storing is switched on.", true); return; }
+        setBusy (true); say ("Storing: keeping a copy of the old program first...");
+        link.readProgram (0, kBankUser, slot, [this, slot, nm] (bool ok, const ProgramData& old, const std::string& why)
+        {
+            if (ok)
+            {
+                auto dir = dataDir().getChildFile ("replaced programs"); dir.createDirectory();
+                auto f = dir.getChildFile (juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S") + " User " + juce::String (slot + 1) + " " + juce::File::createLegalFileName (juce::String (cleanName (old.name))) + ".syx").getNonexistentSibling();
+                const auto d = joinSyx (old.raw); ok = f.replaceWithData (d.data(), d.size());
+            }
+            if (! ok) { setBusy (false); say ("Not stored: could not keep a copy of the old program. " + juce::String (why), true); return; }
+            link.store (0, slot, nm, [this, slot] (bool done, const std::string& r)
+            {
+                setBusy (false);
+                if (done) { { const juce::ScopedLock sl (viewLock); if (view.names[1].size() == (size_t) kPrograms) view.names[1][(size_t) slot] = r; } say ("Stored in User " + juce::String (slot + 1) + " and checked"); }
+                else say ("Not stored: " + juce::String (r), true);
+            });
+        });
+    });
+}
+
+void Mx400Processor::renameProgram (int program, const juce::String& name)
+{
+    post ([this, slot = program - 1, nm = cleanName (name.toStdString())]
+    {
+        MX_NEEDS_LINK
+        if (! hasBackup()) { say ("Make a backup first, then renaming is switched on.", true); return; }
+        link.rename (0, slot, nm, [this, slot] (bool done, const std::string& r)
+        {
+            if (done) { { const juce::ScopedLock sl (viewLock); if (view.names[1].size() == (size_t) kPrograms) view.names[1][(size_t) slot] = r; } say ("User " + juce::String (slot + 1) + " renamed and checked"); }
+            else say ("Not renamed: " + juce::String (r), true);
+        });
+    });
+}
+
+void Mx400Processor::restoreUnit (const juce::File& f)
+{
+    bool ok = false; auto msgs = readSyxFile (f, ok); const auto c = checkBackup (msgs);
+    if (! ok || ! c.ok) { say (f.getFileName() + " is not a usable MX400 backup: " + juce::String (ok ? c.why : std::string ("no SysEx in it")), true); return; }
+    post ([this, msgs, file = f.getFileName()]
+    {
+        MX_NEEDS_LINK
+        runBackup ([this, msgs, file] (bool saved)
+        {
+            if (! saved) { say ("Not restored: the safety backup of the current contents failed, so nothing was changed.", true); return; }
+            setBusy (true);
+            link.restore (msgs, [this] (int i, int n) { if (i % 10 == 0 || i == n) say ("Restoring: " + juce::String (i) + " of " + juce::String (n) + ". Do not switch the MX400 off."); },
+                [this, file] (bool done, const std::string& why)
+                {
+                    setBusy (false);
+                    { const juce::ScopedLock sl (viewLock); view.names[1].clear(); }
+                    say (done ? "Restored " + file : "Restore stopped: " + juce::String (why) + ". Your safety backup is in the backups folder.", ! done);
+                    rereadAt = juce::Time::getMillisecondCounterHiRes() + 1000.0; rereadApply = true;
+                });
+        });
+    });
+}
+
+void Mx400Processor::setUnitEffect (int e, int typeId)
+{
+    const int pr = e >= 3 ? 1 : 0; if (! canReach (pr) || manual.load()) return;
+    post ([this, pr, e, typeId] { if (! link.online() || exclusive) return; link.setParam (unitFor (pr), 2 + (e - 1) % 2, prm::EffectType, (uint32_t) typeId); rereadAt = juce::Time::getMillisecondCounterHiRes() + 400.0; rereadApply = true; });
+}
+
+void Mx400Processor::setUnitRouting (int pr, int routing)
+{
+    if (! canReach (pr) || manual.load()) return;
+    post ([this, pr, routing] { if (! link.online() || exclusive) return; link.setParam (unitFor (pr), 1, prm::Routing, routingValue (routing)); rereadAt = juce::Time::getMillisecondCounterHiRes() + 400.0; rereadApply = true; });
+}
+
+juce::String Mx400Processor::unitName (int bank, int program) const
+{
+    const juce::ScopedLock sl (viewLock);
+    const auto& n = view.names[bank ? 1 : 0];
+    return program >= 1 && program <= (int) n.size() ? juce::String (n[(size_t) program - 1]) : juce::String();
+}
+
+// Message thread. What the unit holds goes onto the controls; nothing of it is sent back.
+void Mx400Processor::handleAsyncUpdate()
+{
+    if (! applyPending.exchange (false)) return;
+    const auto v = unitView(); if (! v.online) return;
+    apvts.state.setProperty ("config", v.product == 2 ? 1 : v.product == 4 ? 2 : 0, nullptr);
+    auto value = [&v] (int u, int pos, int id, uint32_t& out) { auto it = v.params[u].find ({ pos, id }); if (it == v.params[u].end()) return false; out = it->second; return true; };
+    uint32_t x = 0;
+    for (int u = 0; u < juce::jmin (2, v.units); ++u)
+        if (value (u, 1, prm::Routing, x)) if (const int r = routingFromValue (x)) apvts.state.setProperty (u == 0 ? "routingA" : "routingB", r, nullptr);
+    refreshAtomics();
+    for (int u = 0; u < juce::jmin (2, v.units); ++u)
+        for (int k = 0; k < 2; ++k)
+        {
+            const int e = u * 2 + k + 1; const auto& m = mapForProgram (u);
+            if (value (u, 2 + k, prm::EffectType, x)) if (const int i = typeIndexById (m.kind, x); i >= 0) apvts.state.setProperty (viewKey (m, e), juce::String (effectTypes (m.kind)[(size_t) i].name), nullptr);
+            if (value (u, 2 + k, prm::Bypass, x))
+            {
+                const int pi = mxp::indexOf ("e" + std::to_string (e) + "_bypass"), want = x != 0 ? 1 : 0;
+                if ((int) (raw[(size_t) pi]->load() + 0.5f) != want) { fromUnit[(size_t) pi].store (want); apvts.getParameter (mxp::table()[(size_t) pi].id)->setValueNotifyingHost ((float) want); }
+            }
+        }
+    ++uiRev;
+}
+
+bool Mx400Processor::pickPortsByName()
+{
+    if (getStr ("outId").isNotEmpty() || getStr ("inId").isNotEmpty()) return false;
+    auto mine = [] (const juce::String& n) { return n.containsIgnoreCase ("mx400") || n.containsIgnoreCase ("lexicon"); };
+    const auto on = outputNames(), oi = outputIds(), in = inputNames(), ii = inputIds();
+    int o = -1, i = -1;
+    for (int k = 0; k < on.size(); ++k) if (mine (on[k])) { o = k; break; }
+    for (int k = 0; k < in.size(); ++k) if (mine (in[k])) { i = k; break; }
+    if (o < 0 || i < 0) return false;
+    chooseOutput (oi[o], on[o]); chooseInput (ii[i], in[i]);
+    return true;
 }
 
 juce::String Mx400Processor::describe (const MidiMsg& m) const
@@ -356,6 +600,7 @@ void Mx400Processor::handleIncomingMidiMessage (juce::MidiInput*, const juce::Mi
     std::vector<Bytes> out;
     const juce::ScopedLock sl (capLock);
     assembler.feed (m.getRawData(), (size_t) m.getRawDataSize(), out);
+    { const juce::ScopedLock il (inLock); incoming.insert (incoming.end(), out.begin(), out.end()); }
     for (auto& b : out)
     {
         if (caps.size() >= 200) caps.erase (caps.begin());

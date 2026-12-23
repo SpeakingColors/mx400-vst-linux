@@ -1,24 +1,17 @@
 # Roadmap: MX400 controller
 
-## Done (v0.1)
-- [x] CC maps for Stereo, Dual Stereo (incl. routing 5) and Surround, from the manual
-- [x] Program change with bank select, channels A and B, direct port or host MIDI out
-- [x] Safe sending: nothing on load, touched-only Send all, manual mode, rate limit
-- [x] Library page: notes, favourites, SysEx capture and file check
-- [x] Surround page (controls only), settings page, resizable editor
-- [x] Installers, uninstallers and PDF manual (CI)
+## Done
+- [x] v0.1: CC maps from the manual, program change, safe sending, notes and favourites, installers
+- [x] v0.2: two-way link over USB: identity, loaded program, names, effect and routing by name, bypass both ways
+- [x] v0.2: whole-unit backup and restore, store and rename with read-back check
 
 ## Needs the real unit
-- [ ] Test on hardware: every CC, channels, program change timing
-- [ ] Learn effect type, routing and bypass values (capture or test)
-- [ ] Capture MX-Edit SysEx (see docs/CAPTURE-GUIDE.md), then store, backup and restore
-- [ ] Calibrate the graphs
+- [ ] The read-only test in docs/CAPTURE-GUIDE.md, then store and restore
+- [ ] Every CC, the channels, and program change timing
+- [ ] How the two programs are addressed in Dual Stereo
 
-## Not built yet
-- [ ] Surround channel trims, depth, return ducker, direct I/O, latency ping (need an audio engine)
+## Next
+- [ ] Knob ranges and units, so knobs show real values and follow the unit
+- [ ] Calibrated graphs
+- [ ] Bring the window to the full mockup: surround trims, depth, return ducker, direct I/O, latency ping
 - [ ] Manual tour with numbered badges per control
-- [ ] Test installers on real Windows, macOS and Flatpak setups
-
-## Every cat plugin
-- Draw through `catui::RenderGate` so meters and animations stop when the window is not in front (done in the editor)
-- Settings page with MIDI filters, UI size reset to 100% (done)

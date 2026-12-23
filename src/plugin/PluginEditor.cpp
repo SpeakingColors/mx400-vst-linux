@@ -1,6 +1,5 @@
 #include "PluginEditor.h"
 #include "Studio87Link.h"
-#include <catui/Logo.h>
 #include <catui/SodaPop.h>
 #include <cmath>
 
@@ -79,6 +78,17 @@ struct Look : catui::CatLookAndFeel
         g.drawText (b.getButtonText(), r.withTrimmedLeft (28.0f).reduced (2.0f, 0.0f), Justification::centredLeft, true);
     }
 };
+
+// The Studio 87 cat head: the owner's own artwork, see LOGO.txt (not covered by the source licence).
+static void drawStudioCat (Graphics& g, Rectangle<float> area)
+{
+    static const Path head = Drawable::parseSVGPath ("M-210 0 L-81 74 Q0 40 81 74 L210 0 L208 185 C200 300 105 365 0 395 C-105 365 -200 300 -208 185 Z");
+    static const Path eyes = Drawable::parseSVGPath ("M153 164 C105 153 50 193 33 243 C88 255 144 223 153 164 Z M-153 164 C-105 153 -50 193 -33 243 C-88 255 -144 223 -153 164 Z");
+    const auto t = RectanglePlacement (RectanglePlacement::centred).getTransformToFit (Rectangle<float> (-222.0f, -12.0f, 444.0f, 420.0f), area);
+    Path h (head), e (eyes); h.applyTransform (t); e.applyTransform (t);
+    g.setColour (Colour (0xff0E0D0C)); g.fillPath (h);
+    g.setColour (Colour (0xffF4EFE6)); g.strokePath (h, PathStrokeType (jmax (1.2f, area.getWidth() * 0.035f), PathStrokeType::curved)); g.fillPath (e);
+}
 
 static void titleText (Graphics& g, const String& s, Rectangle<int> r)
 {
@@ -223,19 +233,21 @@ public:
         fxBox.onChange = [this]
         {
             if (updating) return;
+            const auto& types = effectTypes (map().kind); const int i = fxBox.getSelectedId() - 1;
             proc.setSetting (viewKey().toRawUTF8(), fxBox.getText());
+            if (isPositiveAndBelow (i, (int) types.size())) proc.setUnitEffect (e, types[(size_t) i].id);
             rebuild();
         };
         bypass.setButtonText ("Bypass");
         bypass.setTooltip ("Bypass this effect. What it does depends on the unit's System > Bypass Select (Dry, Mute, Input Dry or Input Mute). The manual does not print the on/off values: the plugin sends 127 for on and 0 for off (usual MIDI convention), verify on the unit.");
         for (int i = 0; i < 12; ++i) { main.push_back (std::make_unique<KnobCell> (p)); addAndMakeVisible (*main.back()); }
         for (int i = 0; i < 5; ++i)  { adv.push_back (std::make_unique<KnobCell> (p)); addAndMakeVisible (*adv.back()); }
-        fxBox.setTooltip ("Which effect the unit has loaded here. The MX400 cannot report it back, so pick the same one: it only changes the knob names and the CC map used. It does not change the unit.");
+        fxBox.setTooltip ("The effect in this slot. Connected over USB: choosing one loads it on the MX400. Without the two-way link it only changes the knob names and the CC map, so pick what the unit shows.");
     }
 
     int program() const { return e >= 3 ? 1 : 0; }
     const Map& map() const { return forceSurround ? surroundMap() : proc.mapForProgram (program()); }
-    String viewKey() const { return "view_" + String (map().title).substring (0, 6) + "_" + String (e); }
+    String viewKey() const { return Mx400Processor::viewKey (map(), e); }
 
     void rebuild()
     {
@@ -253,10 +265,11 @@ public:
 
         updating = true;
         fxBox.clear (dontSendNotification);
-        for (size_t i = 0; i < m.effects.size(); ++i) fxBox.addItem (m.effects[i].name, (int) i + 1);
-        String want = proc.getStr (viewKey().toRawUTF8());
-        int idx = effectIndex (m, want.toStdString()); if (idx < 0) idx = 0;
-        fxBox.setSelectedId (idx + 1, dontSendNotification);
+        const auto& types = effectTypes (m.kind);
+        for (size_t i = 0; i < types.size(); ++i) fxBox.addItem (types[i].name, (int) i + 1);
+        const int ti = jmax (0, typeIndexByName (m.kind, proc.getStr (viewKey().toRawUTF8()).toStdString()));
+        const int idx = jmax (0, effectIndex (m, types[(size_t) ti].row));
+        fxBox.setSelectedId (ti + 1, dontSendNotification);
         updating = false;
 
         const auto& row = m.effects[(size_t) idx];
@@ -273,6 +286,7 @@ public:
         {
             const String key (c.key);
             if (key == "mix" || key == "mixFront" || key == "mixRear" || key == "routing" || key == "bypass") continue;
+            if (key == "effectType" && proc.canReach (program())) continue;      // the list above loads the effect itself
             const String id = "e" + String (e) + "_" + paramKey (key);
             const bool isMain = key.startsWithChar ('p') || key.startsWithChar ('x');
             auto& list = isMain ? main : adv; auto& n = isMain ? mi : ai;
@@ -333,11 +347,12 @@ public:
         progB.onClick = [this] { current = 1; onChanged(); };
         addAndMakeVisible (routeBox);
         for (auto n : { "Dual Mono", "Cascade", "Parallel", "Mono Split", "Stereo" }) routeBox.addItem (n, routeBox.getNumItems() + 1);
-        routeBox.setTooltip ("The routing the unit uses for this program. The MX400 cannot report it, so pick the same one: it chooses which CC map the plugin uses (routing 5, Stereo, uses the stereo effects map). It sends nothing.");
+        routeBox.setTooltip ("How the two effects are connected. Connected over USB: choosing one sets it on the MX400. Without the two-way link it only chooses the CC map, so pick what the unit shows.");
         routeBox.onChange = [this]
         {
             if (updating) return;
             proc.setSetting (current == 0 ? "routingA" : "routingB", routeBox.getSelectedId());
+            proc.setUnitRouting (current, routeBox.getSelectedId());
             onChanged();
         };
         addAndMakeVisible (mixA); addAndMakeVisible (mixB); addAndMakeVisible (routeRaw);
@@ -370,7 +385,8 @@ public:
             if (two) mixB.bind ("Mix 2", "e" + String (base + 2) + "_mix", "Mix of effect " + String (base + 2) + " (MIDI CC " + String (col.cc[1]) + ", raw 0 to 127)");
             else mixB.unbind();
         }
-        routeRaw.bind ("Routing (raw)", current == 0 ? "a_routing" : "b_routing",
+        if (proc.canReach (current)) routeRaw.unbind();                          // the list above sets the routing itself
+        else routeRaw.bind ("Routing (raw)", current == 0 ? "a_routing" : "b_routing",
                        "Routing, MIDI CC 28, raw value. The manual does not print which value is which routing.");
         progBypassAtt.reset();
         if (auto* prm = proc.apvts.getParameter (current == 0 ? "a_gbypass" : "b_gbypass"))
@@ -437,7 +453,7 @@ public:
     int bank() const { return (int) std::lround (proc.apvts.getRawParameterValue (pr == 0 ? "a_bank" : "b_bank")->load()); }
     void setProg (int v) { set (pr == 0 ? "a_prog" : "b_prog", jlimit (1, 99, v)); }
     void setBank (int v) { set (pr == 0 ? "a_bank" : "b_bank", v); }
-    String nick() const { return proc.getStr (("nick_" + String (proc.getInt ("config", 1)) + "_" + String (bank()) + "_" + String (prog())).toRawUTF8()); }
+    String nick() const { const auto u = proc.unitName (bank(), prog()); if (u.isNotEmpty()) return u; return proc.getStr (("nick_" + String (proc.getInt ("config", 1)) + "_" + String (bank()) + "_" + String (prog())).toRawUTF8()); }
     void paint (Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (1.0f);
@@ -473,6 +489,37 @@ private:
     Mx400Processor& proc; int pr;
 };
 
+// ---- a question inside the plugin window (never a separate system window) ------------------------
+class AskPanel : public Component
+{
+public:
+    AskPanel()
+    {
+        for (auto* c : std::initializer_list<Component*> { &title, &text, &edit, &ok, &cancel }) addAndMakeVisible (c);
+        title.setFont (FontOptions (18.0f, Font::bold)); title.setColour (Label::textColourId, C::title()); text.setJustificationType (Justification::topLeft);
+        edit.setInputRestrictions (20, " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_abcdefghijklmnopqrstuvwxyz{|}~");
+        cancel.setButtonText ("Cancel"); cancel.onClick = [this] { setVisible (false); };
+        ok.onClick = [this] { setVisible (false); if (yes) yes (edit.getText().trim()); };
+        edit.onReturnKey = [this] { if (ok.isEnabled()) ok.triggerClick(); }; edit.onEscapeKey = [this] { setVisible (false); };
+        edit.onTextChange = [this] { ok.setEnabled (! edit.isVisible() || edit.getText().trim().isNotEmpty()); };
+    }
+    void open (const String& t, const String& body, const String& action, const String& name, std::function<void (const String&)> f, bool withName = true)
+    {
+        title.setText (t, dontSendNotification); text.setText (body, dontSendNotification); ok.setButtonText (action); yes = std::move (f);
+        edit.setVisible (withName); edit.setText (name, dontSendNotification); ok.setEnabled (! withName || name.trim().isNotEmpty());
+        setVisible (true); toFront (true); if (withName) { edit.grabKeyboardFocus(); edit.selectAll(); }
+    }
+    void resized() override
+    {
+        box = getLocalBounds().withSizeKeepingCentre (560, 240); auto r = box.reduced (22, 18);
+        title.setBounds (r.removeFromTop (30)); r.removeFromTop (6); text.setBounds (r.removeFromTop (66)); r.removeFromTop (6); edit.setBounds (r.removeFromTop (32));
+        auto b = r.removeFromBottom (34); ok.setBounds (b.removeFromRight (120)); b.removeFromRight (8); cancel.setBounds (b.removeFromRight (120));
+    }
+    void paint (Graphics& g) override { g.fillAll (Colours::black.withAlpha (0.6f)); panelBox (g, box, {}); }
+private:
+    Label title, text; TextEditor edit; TextButton ok, cancel; Rectangle<int> box; std::function<void (const String&)> yes;
+};
+
 // ---- library: program grid, notes, SysEx capture ----------------------------------------------
 class LibraryPage : public Component, private ListBoxModel
 {
@@ -485,7 +532,7 @@ public:
         for (auto* b : { &targetA, &targetB }) { addAndMakeVisible (*b); b->setRadioGroupId (93); b->setClickingTogglesState (true); }
         targetA.setButtonText ("Program A"); targetB.setButtonText ("Program B"); targetA.setToggleState (true, dontSendNotification);
         addAndMakeVisible (note); note.setTextToShowWhenEmpty ("Your note for this program", C::muted());
-        note.setTooltip ("Your own name or note for this program. The MX400's program names cannot be read over MIDI, so this is saved in the plugin only.");
+        note.setTooltip ("Your own note for this program, saved in the plugin only. Names read from the MX400 are shown in the grid.");
         note.onTextChange = [this] { proc.setSetting (nickKey (sel).toRawUTF8(), note.getText()); getParentComponent() ? getParentComponent()->repaint() : repaint(); };
         addAndMakeVisible (sendBtn); sendBtn.setButtonText ("Send to MX400");
         sendBtn.setTooltip ("Sends bank select and program change for the selected program to the MX400.");
@@ -496,9 +543,29 @@ public:
         addAndMakeVisible (openDir); openDir.setButtonText ("Open folder");
         addAndMakeVisible (clearBtn); clearBtn.setButtonText ("Clear");
         addAndMakeVisible (importBtn); importBtn.setButtonText ("Import .syx (check only)");
-        addAndMakeVisible (fetchBtn); fetchBtn.setButtonText ("Fetch from MX400"); fetchBtn.setEnabled (false);
-        fetchBtn.setTooltip ("Needs the MX-Edit SysEx request, which is not documented. Capture it first (see docs/CAPTURE-GUIDE.md). Nothing unverified is ever sent to the unit.");
-        importBtn.setTooltip ("Reads a .syx file and tells you how many SysEx messages it holds. Sending a dump to the MX400 is not built until the format is verified.");
+        auto add = [this] (TextButton& b, const char* t, const char* tip) { addAndMakeVisible (b); b.setButtonText (t); b.setTooltip (tip); };
+        add (fetchBtn, "Read names", "Reads the 99 factory and 99 user program names from the MX400 and shows them in the grid. Changes nothing on the unit.");
+        add (readBtn, "Read loaded program", "Reads the program that is loaded on the MX400 now and sets the effects, routing and bypass here to match. Changes nothing on the unit.");
+        add (storeBtn, "Store here...", "Stores the sound that is loaded on the MX400 into the selected User program. The old program is saved to a file first, and the result is read back and checked. Needs a backup.");
+        add (renameBtn, "Rename...", "Gives the selected User program a new name on the MX400. Needs a backup.");
+        add (backupBtn, "Back up the MX400", "Saves everything the MX400 holds into one file on this computer. Changes nothing on the unit. Takes a few minutes.");
+        add (restoreBtn, "Restore a backup...", "Puts a backup file back on the MX400 and replaces everything in it. A fresh backup of the current contents is made first.");
+        add (backupDirBtn, "Open backups folder", "Shows the backup files on this computer.");
+        fetchBtn.onClick = [this] { proc.fetchNames(); };
+        readBtn.onClick = [this] { proc.readUnit(); };
+        backupBtn.onClick = [this] { proc.backupUnit(); };
+        backupDirBtn.onClick = [] { auto d = Mx400Processor::backupDir(); d.createDirectory(); d.revealToUser(); };
+        storeBtn.onClick = [this] { const auto v = proc.unitView(); const auto old = proc.unitName (1, sel); ask.open ("Store the loaded sound in User " + String (sel) + "?", "This replaces " + (old.isEmpty() ? String ("the program that is there now") : "\"" + old + "\"") + ". A copy of the old program is saved to a file first.", "Store", v.current[0], [this] (const String& n) { proc.storeProgram (sel, n); }); };
+        renameBtn.onClick = [this] { ask.open ("Rename User " + String (sel), "Only the name changes.", "Rename", proc.unitName (1, sel), [this] (const String& n) { proc.renameProgram (sel, n); }); };
+        restoreBtn.onClick = [this]
+        {
+            chooser = std::make_unique<FileChooser> ("Choose an MX400 backup", Mx400Processor::backupDir(), "*.syx");
+            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
+            { const auto f = fc.getResult(); if (f != File()) ask.open ("Restore " + f.getFileName() + "?", "This replaces every program and setting on the MX400. A backup of what it holds now is made first. Do not switch the unit off while it runs.", "Restore", {}, [this, f] (const String&) { proc.restoreUnit (f); }, false); });
+        };
+        addAndMakeVisible (unitLine); unitLine.setJustificationType (Justification::centredLeft);
+        addChildComponent (ask);
+        importBtn.setTooltip ("Reads a .syx file and tells you how many SysEx messages it holds. Nothing is sent.");
         addAndMakeVisible (status); status.setJustificationType (Justification::topLeft); status.setColour (Label::textColourId, C::muted());
         saveSel.onClick = [this]
         {
@@ -524,7 +591,16 @@ public:
     }
     int target() const { return targetB.getToggleState() ? 1 : 0; }
     void setDual (bool d) { targetB.setVisible (d); targetA.setVisible (d); if (! d) targetA.setToggleState (true, dontSendNotification); }
-    void refresh() { list.updateContent(); list.repaint(); }
+    void refresh()
+    {
+        list.updateContent(); list.repaint();
+        const auto v = proc.unitView();
+        const bool can = v.online && ! v.busy, user = bankSel() == 1 && ! tabFav.getToggleState();
+        for (auto* b : { &fetchBtn, &readBtn, &backupBtn, &restoreBtn }) b->setEnabled (can);
+        storeBtn.setEnabled (can && user && Mx400Processor::hasBackup()); renameBtn.setEnabled (can && user && Mx400Processor::hasBackup());
+        unitLine.setColour (Label::textColourId, v.failed ? C::amber() : v.online ? C::mint() : C::muted());
+        unitLine.setText (v.status.isNotEmpty() ? v.status : String ("Two-way is off. Connect the MX400's USB cable and choose its ports in Settings."), dontSendNotification);
+    }
     void visibilityChanged() override { if (isVisible()) refresh(); }
 
     int bankSel() const { return tabUser.getToggleState() ? 1 : 0; }
@@ -544,19 +620,24 @@ public:
         auto d = detail.reduced (14, 8); d.removeFromTop (30);
         auto tg = d.removeFromTop (28); targetA.setBounds (tg.removeFromLeft (110)); tg.removeFromLeft (6); targetB.setBounds (tg.removeFromLeft (110));
         d.removeFromTop (10); note.setBounds (d.removeFromTop (30));
-        d.removeFromTop (10); sendBtn.setBounds (d.removeFromTop (32).removeFromLeft (170));
+        d.removeFromTop (10); auto acts = d.removeFromTop (32);
+        sendBtn.setBounds (acts.removeFromLeft (150)); acts.removeFromLeft (6); readBtn.setBounds (acts.removeFromLeft (180)); acts.removeFromLeft (6); storeBtn.setBounds (acts.removeFromLeft (130)); acts.removeFromLeft (6); renameBtn.setBounds (acts.removeFromLeft (120));
+        d.removeFromTop (6); unitLine.setBounds (d.removeFromTop (24)); ask.setBounds (getLocalBounds());
         r.removeFromTop (16);
         sysexBox = r;
         auto s = r.reduced (14, 8); s.removeFromTop (30);
+        auto br = s.removeFromTop (34).withTrimmedBottom (4);
+        backupBtn.setBounds (br.removeFromLeft (180)); br.removeFromLeft (6); restoreBtn.setBounds (br.removeFromLeft (180)); br.removeFromLeft (6); fetchBtn.setBounds (br.removeFromLeft (120)); br.removeFromLeft (6); backupDirBtn.setBounds (br.removeFromLeft (180));
+        s.removeFromTop (6);
         auto bt = s.removeFromBottom (30); status.setBounds (s.removeFromBottom (52));
         saveSel.setBounds (bt.removeFromLeft (140)); bt.removeFromLeft (6); saveAll.setBounds (bt.removeFromLeft (80)); bt.removeFromLeft (6); openDir.setBounds (bt.removeFromLeft (100)); bt.removeFromLeft (6); clearBtn.setBounds (bt.removeFromLeft (70)); bt.removeFromLeft (6);
         auto b2 = s.removeFromBottom (0); (void) b2;
-        importBtn.setBounds (bt.removeFromLeft (170)); bt.removeFromLeft (6); fetchBtn.setBounds (bt.removeFromLeft (150));
+        importBtn.setBounds (bt.removeFromLeft (170));
         list.setBounds (s);
     }
     void paint (Graphics& g) override
     {
-        panelBox (g, left, "Programs"); panelBox (g, detailBox, "Selected program"); panelBox (g, sysexBox, "SysEx capture (receive only)");
+        panelBox (g, left, "Programs"); panelBox (g, detailBox, "Selected program"); panelBox (g, sysexBox, "Backup and SysEx log");
         for (int i = 1; i <= 99; ++i)
         {
             auto c = cell (i);
@@ -567,14 +648,14 @@ public:
             g.setColour (Colour (0xff4a4f8a)); g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 4.0f, 1.0f);
             g.setColour (C::text()); g.setFont (FontOptions (14.0f, Font::bold));
             g.drawText (String (i).paddedLeft ('0', 2), c.withTrimmedBottom (14), Justification::centred);
-            const String n = proc.getStr (nickKey (i).toRawUTF8());
+            const String un = proc.unitName (bankSel(), i), n = un.isNotEmpty() ? un : proc.getStr (nickKey (i).toRawUTF8());
             g.setFont (FontOptions (9.5f)); g.setColour (C::muted()); g.drawText (n, c.removeFromBottom (14), Justification::centred, true);
             if (fav) { g.setColour (C::amber()); g.setFont (FontOptions (12.0f)); g.drawText ("*", c.removeFromTop (14).removeFromRight (12), Justification::centred); }
         }
         g.setColour (C::muted()); g.setFont (FontOptions (11.0f));
         g.drawText ("Click to select, double click to send, right click for favorite.", Rectangle<int> (left.getX() + 14, grid.getBottom() + 4, left.getWidth() - 28, 16), Justification::centredLeft);
         const auto in = proc.getStr ("inName");
-        g.drawText (in.isEmpty() ? "No input chosen: pick the MX400's MIDI input in Settings to capture SysEx." : "Listening on: " + in, Rectangle<int> (sysexBox.getX() + 14, sysexBox.getY() + 12, sysexBox.getWidth() - 28, 16), Justification::centredRight);
+        g.drawText (in.isEmpty() ? "No input chosen: pick the MX400's USB port in Settings." : "Listening on: " + in, Rectangle<int> (sysexBox.getX() + 14, sysexBox.getY() + 12, sysexBox.getWidth() - 28, 16), Justification::centredRight);
     }
     void mouseDown (const MouseEvent& e) override
     {
@@ -607,7 +688,8 @@ private:
         g.drawText (c[(size_t) row].when.formatted ("%H:%M:%S") + "  " + String ((int) c[(size_t) row].data.size()).paddedLeft (' ', 6) + " B  " + String (toHex (c[(size_t) row].data, 10)), 6, 0, w - 8, h, Justification::centredLeft, true);
     }
     Mx400Processor& proc;
-    TextButton tabFactory, tabUser, tabFav, targetA, targetB, sendBtn, saveSel, saveAll, openDir, clearBtn, importBtn, fetchBtn;
+    TextButton tabFactory, tabUser, tabFav, targetA, targetB, sendBtn, saveSel, saveAll, openDir, clearBtn, importBtn, fetchBtn, readBtn, storeBtn, renameBtn, backupBtn, restoreBtn, backupDirBtn;
+    Label unitLine; AskPanel ask;
     TextEditor note; ListBox list; Label status;
     Rectangle<int> left, grid, detailBox, sysexBox;
     int sel = 1;
@@ -622,7 +704,7 @@ public:
     {
         auto row = [this] (ComboBox& c, const char* tip) { addAndMakeVisible (c); c.setTooltip (tip); };
         row (outBox, "The MIDI output that goes to the MX400 (its USB MIDI port or a 5-pin DIN interface).");
-        row (inBox, "The MIDI input from the MX400. Used only to capture SysEx.");
+        row (inBox, "The MX400's own USB port, for the two-way link. The unit has no MIDI OUT socket, so a 5-pin MIDI interface can only send to it.");
         row (routeBox, "Direct to port: the plugin opens the MIDI port itself. DAW MIDI output: the messages leave through this plugin's MIDI output, route it in your DAW. Both sends to both.");
         row (chABox, "Must equal MIDI Channel A in the MX400 System menu.");
         row (chBBox, "Must equal MIDI Channel B in the MX400 System menu (Dual Stereo only).");
@@ -647,6 +729,8 @@ public:
         hintsT.onClick = [this] { proc.setSetting ("hints", hintsT.getToggleState()); onChanged(); };
         auto btn = [this] (TextButton& b, const char* t, const char* tip) { addAndMakeVisible (b); b.setButtonText (t); b.setTooltip (tip); };
         btn (refreshB, "Refresh ports", "Look for MIDI ports again (after you plug the MX400 in).");
+        btn (connectB, "Connect now", "Asks the MX400 who it is over the chosen ports. Changes nothing on the unit.");
+        connectB.onClick = [this] { proc.connectUnit(); };
         btn (sendAllB, "Send all touched now", "Sends every control you have moved, in one go. Controls you never touched are not sent.");
         btn (forgetB, "Forget touched", "Clears the list of controls you have touched, so Send all sends nothing until you move something.");
         btn (progB, "Send programs again", "Sends bank select and program change for program A (and B in Dual Stereo).");
@@ -672,6 +756,9 @@ public:
             String s = "MX400 controller debug info\nversion " + String (JucePlugin_VersionString) + "\nsystem " + SystemStats::getOperatingSystemName() + "\n";
             s += "config " + String (proc.getInt ("config", 1)) + "  channels A " + String (proc.getInt ("chA", 1)) + " B " + String (proc.getInt ("chB", 2)) + "  route " + String (proc.getInt ("route", 0)) + "  rate " + String (proc.getInt ("rate", 1)) + "\n";
             s += "output: " + proc.getStr ("outName") + (proc.outputOpen() ? " (open)" : " (closed)") + "\ninput: " + proc.getStr ("inName") + (proc.inputOpen() ? " (open)" : " (closed)") + "\n";
+            const auto v = proc.unitView();
+            s += "link: " + String (v.online ? "connected" : "off") + "  product " + String (v.product) + "  units " + String (v.units) + "  " + v.status + "\n";
+            for (int u = 0; u < v.units && u < 2; ++u) { s += "loaded program " + String (u + 1) + ": " + String (v.current[u]) + "\n"; for (auto& q : v.params[u]) s += "  pos " + String (q.first.first) + "  id " + String (q.first.second) + " = " + String (q.second) + "\n"; }
             s += "messages sent: " + String (proc.sentCount()) + "\ncaptured SysEx: " + String ((int) proc.captures().size()) + "\nlast sent:\n";
             for (auto& l : proc.lastSent()) s += "  " + String (l) + "\n";
             f.replaceWithText (s); f.revealToUser();
@@ -712,8 +799,9 @@ public:
         midiBox = r.removeFromLeft (900).withHeight (470);
         auto m = midiBox.reduced (16, 8); m.removeFromTop (32);
         auto rowOf = [&m] (Component& c, int w = 360) { auto rr = m.removeFromTop (34); rr.removeFromLeft (220); c.setBounds (rr.removeFromLeft (w).reduced (0, 2)); };
-        rowOf (outBox, 520); rowOf (inBox, 520); rowOf (routeBox, 240); rowOf (chABox, 90); rowOf (chBBox, 90); rowOf (rateBox, 150);
+        rowOf (outBox, 490); rowOf (inBox, 490); rowOf (routeBox, 240); rowOf (chABox, 90); rowOf (chBBox, 90); rowOf (rateBox, 150);
         refreshB.setBounds (midiBox.getRight() - 16 - 140, midiBox.getY() + 8 + 32 + 2, 140, 30);
+        connectB.setBounds (refreshB.getBounds().translated (0, 34));
         recallT.setBounds (m.removeFromTop (32).reduced (0, 2)); manualT.setBounds (m.removeFromTop (32).reduced (0, 2)); thruT.setBounds (m.removeFromTop (32).reduced (0, 2)); hintsT.setBounds (m.removeFromTop (32).reduced (0, 2));
         r.removeFromLeft (16);
         actBox = r.removeFromTop (470);
@@ -742,7 +830,7 @@ private:
     Mx400Processor& proc; std::function<void()> onChanged;
     ComboBox outBox, inBox, routeBox, chABox, chBBox, rateBox;
     ToggleButton recallT, manualT, thruT, hintsT;
-    TextButton refreshB, sendAllB, forgetB, progB, srcB, donB, updB, ghB, dbgB, resetB;
+    TextButton refreshB, connectB, sendAllB, forgetB, progB, srcB, donB, updB, ghB, dbgB, resetB;
     TextEditor monitor; String lastText;
     Rectangle<int> midiBox, actBox, aboutBox;
 };
@@ -785,12 +873,12 @@ public:
         infoB.onClick = [this]
         {
             auto l = std::make_unique<Label>();
-            l->setText ("MX400 Controller\n\nControls the Lexicon MX400 from your DAW over MIDI (CC, program change, bank select) and captures its SysEx.\n\n"
-                        "The MX400 sends nothing back over CC, so the knobs show what you sent, not what the unit holds. Nothing is sent when a project loads. "
-                        "Value ranges and effect or routing codes are not printed in the manual, so values are raw 0 to 127.\n\n"
+            l->setText ("MX400 Controller\n\nControls the Lexicon MX400 from your DAW.\n\n"
+                        "With the MX400's USB cable connected it works both ways: it reads the loaded program and all names, follows the front panel, makes and restores backups, and stores and renames programs.\n\n"
+                        "Through a 5-pin MIDI cable it can only send, because the unit has no MIDI OUT. The knobs send raw values from 0 to 127. No setting is sent when a project loads.\n\n"
                         "Audio is not processed here: use your DAW's hardware insert for the MX400.", dontSendNotification);
             l->setJustificationType (Justification::topLeft); l->setColour (Label::textColourId, C::text()); l->setColour (Label::backgroundColourId, Colour (0xff1c1c4a));
-            l->setSize (460, 250);
+            l->setSize (460, 280);
             CallOutBox::launchAsynchronously (std::move (l), infoB.getScreenBounds(), nullptr);
         };
 
@@ -805,9 +893,11 @@ public:
         {
             for (auto* e : effects) if (e->isShowing()) e->graph.repaint();
             if (surroundFx->isShowing()) surroundFx->graph.repaint();
+            if (const int n = proc.uiRevision(); n != seenRev) { seenRev = n; rebuildAll(); library.refresh(); library.repaint(); progA.repaint(); progB.repaint(); }
             settings.tick(); repaint (statusArea);
             if (library.isShowing()) library.refresh();
         };
+        if (proc.pickPortsByName()) settings.fillPorts();
         gate.start (20);
         rebuildAll();
         showPage (0);
@@ -897,7 +987,7 @@ public:
         catui::drawWoodCheeks (g, getLocalBounds(), 34);
         g.setColour (C::panel()); g.fillRoundedRectangle (headArea.toFloat(), 6.0f);
         g.setColour (Colour (0xff3d4278)); g.drawRoundedRectangle (headArea.toFloat().reduced (0.5f), 6.0f, 1.0f);
-        catui::drawCatHead (g, Rectangle<float> ((float) headArea.getX() + 14, (float) headArea.getY() + 7, 44, 36), C::title());
+        drawStudioCat (g, Rectangle<float> ((float) headArea.getX() + 14, (float) headArea.getY() + 6, 44, 38));
         g.setColour (C::text()); g.setFont (FontOptions (24.0f, Font::bold)); g.drawText ("MX400", headArea.getX() + 66, headArea.getY() + 4, 120, 28, Justification::centredLeft);
         g.setColour (C::muted()); g.setFont (FontOptions (10.0f)); g.drawText ("CONTROLLER", headArea.getX() + 67, headArea.getY() + 30, 120, 14, Justification::centredLeft);
         // status: MIDI out / in
@@ -905,7 +995,9 @@ public:
         auto dot = [&g, &st] (bool ok, const String& t, Colour on) { g.setColour (ok ? on : C::amber()); g.fillEllipse ((float) st.getX(), (float) st.getY() + 4, 8.0f, 8.0f); g.setColour (C::muted()); g.setFont (FontOptions (11.0f)); g.drawText (t, st.getX() + 12, st.getY(), st.getWidth() - 12, 16, Justification::centredLeft, true); st.translate (0, 16); };
         const bool dm = proc.getInt ("route", 0) != Mx400Processor::HostOut;
         dot (dm ? proc.outputOpen() : true, dm ? (proc.outputOpen() ? "MIDI out: " + proc.getStr ("outName") : "MIDI out: no port chosen") : "MIDI out: DAW output", C::mint());
-        dot (proc.inputOpen(), proc.inputOpen() ? "MIDI in: " + proc.getStr ("inName") : "MIDI in: off (SysEx capture)", C::mint());
+        const auto uv = proc.unitView();
+        const char* mode = uv.product == 2 ? "Dual Stereo" : uv.product == 4 ? "Surround" : "Stereo";
+        dot (uv.online, uv.online ? "MX400 connected both ways, " + String (mode) + (uv.current[0].empty() ? String() : ": " + String (uv.current[0])) : proc.inputOpen() ? (uv.status.isEmpty() ? String ("MX400: looking...") : uv.status) : String ("One way: no USB port chosen for the MX400"), C::mint());
         if (page == 2) paintSurroundPage (g);
     }
     void mouseDoubleClick (const MouseEvent& e) override
@@ -933,6 +1025,7 @@ private:
     std::unique_ptr<EffectPanel> surroundFx;
     RoutingPanel routing; LibraryPage library; SettingsPage settings;
     Rectangle<int> headArea, statusArea, tabArea, pageArea;
+    int seenRev = -1;
     catui::RenderGate gate;
 };
 }

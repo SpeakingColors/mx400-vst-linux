@@ -1,10 +1,11 @@
 // Processor checks: parameters to MIDI, no send on load, recall, manual mode, programs, coalescing.
 // Runs the real processor offline through the DAW MIDI output route (no hardware, no display).
 #include "../src/plugin/PluginProcessor.h"
+#include "SimMx400.h"
 #include <cstdio>
 
 static int fails = 0, checks = 0;
-#define CHECK(c) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
+#define CHECK(...) do { ++checks; if (!(__VA_ARGS__)) { ++fails; std::printf ("FAIL line %d: %s\n", __LINE__, #__VA_ARGS__); } } while (0)
 
 struct Ev { int ch, d1, d2; bool prog; };
 
@@ -171,6 +172,45 @@ int main()
         juce::MidiBuffer in2; in2.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
         p->processBlock (buf, in2);
         CHECK (in2.isEmpty());
+    }
+
+    {   // the two-way link against the simulated unit: read, follow the panel, never echo, store and restore safely
+        Mx400Processor::dataDir().deleteRecursively();                                   // run.sh and CI give this test its own HOME
+        auto p = make (1);
+        SimMx400 sim; juce::CriticalSection lock;
+        p->testOut = [&] (const mx400::Bytes& b) { std::deque<mx400::Bytes> answers; { const juce::ScopedLock sl (lock); sim.receive (b); answers.swap (sim.out); } for (auto& a : answers) p->testReceive (a); };
+        auto pump = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        auto waitFor = [&] (std::function<bool()> f) { for (int i = 0; i < 400; ++i) { if (f()) return true; pump (20); } return false; };
+        p->testConnect();
+        CHECK (waitFor ([&] { return p->unitOnline(); }));
+        CHECK (waitFor ([&] { return p->unitView().current[0] == "Edit Me"; }));
+        CHECK (p->getInt ("config", -1) == 1);                                           // in a DAW the project keeps its own settings until asked
+        p->readUnit();
+        CHECK (waitFor ([&] { return p->getInt ("config", -1) == 0; }));                 // the unit is in Stereo
+        CHECK (p->getInt ("routingA", 0) == 2);
+        CHECK (p->getStr (Mx400Processor::viewKey (mx400::stereoMap(), 1).toRawUTF8()) == "Small Plate");
+        CHECK (p->getStr (Mx400Processor::viewKey (mx400::stereoMap(), 2).toRawUTF8()) == "Tape Delay");
+        CHECK (p->apvts.getRawParameterValue ("e2_bypass")->load() > 0.5f);
+        CHECK (drain (*p).empty());                                                      // and none of it is sent back
+        { const juce::ScopedLock sl (lock); sim.turnOnPanel (3, mx400::prm::Bypass, 0); p->testReceive (sim.out.back()); sim.out.clear(); }
+        CHECK (waitFor ([&] { return p->apvts.getRawParameterValue ("e2_bypass")->load() < 0.5f; }));
+        CHECK (drain (*p).empty());
+        setP (*p, "e2_bypass", 1); { auto e = drain (*p); CHECK (e.size() == 1 && e[0].d1 == 40 && e[0].d2 == 127); }   // a real move still goes out
+        p->setUnitEffect (1, 1137);
+        CHECK (waitFor ([&] { const juce::ScopedLock sl (lock); return sim.edit.params[mx400::ParamId (2, mx400::prm::EffectType)] == 1137; }));
+        CHECK (waitFor ([&] { return p->getStr (Mx400Processor::viewKey (mx400::stereoMap(), 1).toRawUTF8()) == "Large Plate"; }));
+        p->fetchNames(); CHECK (waitFor ([&] { return p->unitName (1, 99) == "User 99" && p->unitName (0, 1) == "Fact 1"; }));
+        p->storeProgram (12, "Hoover Hall"); CHECK (waitFor ([&] { return p->unitView().failed; })); CHECK (sim.writes == 0);      // no backup yet: refused
+        p->backupUnit(); CHECK (waitFor ([&] { return Mx400Processor::hasBackup() && ! p->unitView().busy; }));
+        p->storeProgram (12, "Hoover Hall"); CHECK (waitFor ([&] { return p->unitName (1, 12) == "Hoover Hall"; }));
+        CHECK (sim.user[11].name == "Hoover Hall" && sim.writes == 1);
+        CHECK (Mx400Processor::dataDir().getChildFile ("replaced programs").getNumberOfChildFiles (juce::File::findFiles) == 1);
+        p->renameProgram (99, "Last One"); CHECK (waitFor ([&] { return p->unitName (1, 99) == "Last One"; }));
+        const auto file = Mx400Processor::backupDir().findChildFiles (juce::File::findFiles, false, "*.syx")[0];
+        p->restoreUnit (file); CHECK (waitFor ([&] { return p->unitView().status.startsWith ("Restored"); }));
+        CHECK (sim.user[11].name == "User 12" && sim.user[98].name == "User 99" && Mx400Processor::backupDir().getNumberOfChildFiles (juce::File::findFiles, "*.syx") == 2);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); pump (300);   // the window survives a live link
+        ed.reset(); p.reset();
     }
 
     std::printf ("%d checks, %d failed\n", checks, fails);

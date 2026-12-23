@@ -43,7 +43,7 @@ Your saved data (kept on remove unless you choose to delete it)
   Windows : %APPDATA%\Studio 87\MX400
   macOS   : ~/Library/Application Support/Studio 87/MX400
   Linux   : ~/.config/Studio 87/MX400  (a Flatpak DAW keeps its own copy under ~/.var/app/<DAW id>/config/)
-  This holds SysEx captures. To delete it yourself, remove the Studio 87/MX400 folder at that place.
+  This holds MX400 backups and SysEx captures. To delete it yourself, remove the Studio 87/MX400 folder at that place.
 
 Manual: MX400Controller-manual.pdf. Checksums: SHA256SUMS.
 Licence: AGPL-3.0-or-later (see LICENSE). Free to use, copy and change.

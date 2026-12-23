@@ -30,7 +30,7 @@ for line in open(os.path.join(root, "docs/manual.txt"), encoding="utf-8").read()
     if line.strip():
         story.append(Paragraph(esc(line.lstrip("- ")) if not line.startswith("- ") else "&bull; " + esc(line[2:]), P))
 
-tour = [("mx400-panel.png", "Panel", "Routing panel and effect panels. Each knob sends one CC when you move it. The effect picker chooses which CC map and labels are shown; it does not change the unit. Advanced strip: the extra parameters (CC 18 to 25 and 45 to 52 in Stereo). The graph is an illustration, not calibrated."),
+tour = [("mx400-panel.png", "Panel", "Routing panel and effect panels. Each knob sends one CC when you move it. The effect picker chooses which CC map and labels are shown; connected over USB it also loads the effect on the unit. Advanced strip: the extra parameters (CC 18 to 25 and 45 to 52 in Stereo). The graph is an illustration, not calibrated."),
         ("mx400-library.png", "Library", "99 program boxes with your notes and favourites, program change and bank select, and the SysEx capture list. Import check validates a .syx file; it does not send it."),
         ("mx400-surround.png", "Surround", "Surround Hall controls (CC 13 to 31). Channel trims and the ducker are not built yet."),
         ("mx400-settings.png", "Settings", "MIDI ports, route (direct or host out), channels A and B, send rate, recall on load, manual mode, MIDI thru, hints. Actions: send all touched, forget touched, send programs again.")]

@@ -3,7 +3,7 @@
 Status legend used in this file:
 - **documented**: printed in the manual named below. Nothing in this file is "captured" yet: the repo holds no capture from an owner's device.
 - **untested**: every row. No entry has been tried on a real MX400. Rows marked **(check)** are also ambiguous in the print.
-- Lexicon publishes no SysEx format and no value lists for effect types or routing. Those are left raw (0 to 127) and nothing is invented for them.
+- Lexicon publishes no SysEx format and no value lists for the effect type and routing CCs. Those CCs are left raw (0 to 127); over USB the plugin picks effects and routing by name instead.
 
 Verified on 2026-11-27 against a copy of the English MX400 User Guide, part number 18-0446V-D (64-page PDF, rendered and read page by page): the MIDI Implementation Chart (p. 45) and all four CC maps (pp. 46, 47, 48 and 49) match the tables in this file row by row, including the Dual Stereo overlap of CC 26, 27 and 28 and the Pong Delay "Tap Ratio" entry, which are printed that way in this edition. The copy came from a third-party site (allfordj.ru), not from Lexicon, because Lexicon's own site was not reachable; it is a mirror of the manufacturer's manual. The MIDI system menu text on pp. 33 and 34 was not re-read line by line. Nothing here has been tested on hardware.
 
@@ -147,14 +147,15 @@ Tremolo/Panner, Vibrato, DeEsser: none on this page.
 
 1. CC value ranges and enum encodings (Effect Type list, Routing 1 to 5, Delay Type, Waveform, Bypass on/off thresholds) are not printed.
 2. The overlap of CCs 26 to 28 in the Dual Stereo map, and the Pong Delay / Tap Ratio row.
-3. SysEx format for MX-Edit is not documented. The plugin never builds or sends MX400 SysEx; it only captures and stores dumps. See [CAPTURE-GUIDE.md](CAPTURE-GUIDE.md).
+3. SysEx is not published by the maker. The plugin's own implementation (`src/core/Mx400Sysex.h`) is tested against a simulated unit only, see [CAPTURE-GUIDE.md](CAPTURE-GUIDE.md).
 4. Quiet time after a program change and the safe message rate are guesses (the plugin uses 120 ms and 5 ms by default); verify on hardware.
 5. Which CC the unit really uses on the printed overlap (26 to 28 in the Dual Stereo map) is unknown until tested.
 
 ## Plugin behaviour (technical)
 
-- Ports: the chosen output and input are remembered by id and name in the project. If the device is unplugged the port is closed; when it is plugged in again the plugin reopens it, about once a second (matched by id, then by name). Nothing is sent on reopen.
-- The input port is used only to capture SysEx; nothing received is forwarded, so there is no MIDI feedback loop.
+- Ports: the chosen output and input are remembered by id and name in the project. If the device is unplugged the port is closed; when it is plugged in again the plugin reopens it, about once a second (matched by id, then by name). No setting is sent on reopen.
+- The input port is used for the two-way link. Nothing received is forwarded or echoed, so there is no MIDI feedback loop.
+- When both ports open the plugin asks the unit who it is and reads the loaded program. In a DAW the project's own values stay until you press Read loaded program.
 - Channels: A and B are stored as 1 to 16 and clamped when a project loads. Program B and channel B are used only in Dual Stereo.
 - Parameters: host-automatable parameters keep their ids; ids are not renamed.
 - Saved state: carries a `stateVersion` (currently 1). Empty, corrupt or foreign data is ignored; unknown properties are ignored and missing ones use defaults.

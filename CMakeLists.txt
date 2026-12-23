@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MX400Controller VERSION 0.1.1 LANGUAGES C CXX)
+project(MX400Controller VERSION 0.2.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -24,7 +24,7 @@ if(MX400_BUILD_PLUGIN)
     FetchContent_MakeAvailable(juce)
   endif()
   include(FetchContent)
-  FetchContent_Declare(cat_ui GIT_REPOSITORY https://github.com/SpeakingColors/cat-ui GIT_TAG c247023b9e61e1eda3de6f1da8170f08c4376501)
+  FetchContent_Declare(cat_ui GIT_REPOSITORY https://github.com/SpeakingColors/cat-ui GIT_TAG 66e91c060d651273eaf3ee9802c4916f0fd1e6da)
   FetchContent_MakeAvailable(cat_ui)
 
   juce_add_plugin(MX400Controller
@@ -55,7 +55,7 @@ if(MX400_BUILD_PLUGIN)
     juce_add_console_app(MX400PluginTest PRODUCT_NAME "MX400PluginTest")
     target_sources(MX400PluginTest PRIVATE tests/plugin_test.cpp src/plugin/PluginProcessor.cpp src/plugin/PluginEditor.cpp)
     target_include_directories(MX400PluginTest PRIVATE src)
-    target_compile_definitions(MX400PluginTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    target_compile_definitions(MX400PluginTest PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
       JucePlugin_VersionString=\"${PROJECT_VERSION}\")
     target_link_libraries(MX400PluginTest PRIVATE cat_ui juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
   endif()
@@ -65,7 +65,7 @@ if(MX400_BUILD_PLUGIN)
     juce_add_console_app(MX400Screenshots PRODUCT_NAME "MX400Screenshots")
     target_sources(MX400Screenshots PRIVATE tools/screenshot.cpp src/plugin/PluginProcessor.cpp src/plugin/PluginEditor.cpp)
     target_include_directories(MX400Screenshots PRIVATE src)
-    target_compile_definitions(MX400Screenshots PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    target_compile_definitions(MX400Screenshots PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
       JucePlugin_VersionString=\"${PROJECT_VERSION}\")
     target_link_libraries(MX400Screenshots PRIVATE cat_ui juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
   endif()

@@ -1,23 +1,21 @@
-# Capturing MX400 SysEx (for the missing pieces)
+# First test on a real MX400
 
-Why: the manual says the MX400 transmits and recognizes SysEx for the Lexicon editor, but the format is not published. Until it is known, this plugin never builds or sends MX400 SysEx. Captures from your own unit (and from MX-Edit talking to it) are the only safe source.
+The two-way link has only been tested against a simulated unit. Do the read-only part first.
 
-Status of everything here: **unverified** until you test it on your unit.
+## Before you start
+- Use the MX400's USB cable. Its 5-pin sockets are MIDI IN and MIDI THRU, so nothing can be read back through them.
+- On Windows the unit needs its own USB driver, which comes with MX-Edit. Close MX-Edit before you open the plugin.
 
-## What to capture (one step at a time)
-1. Back up first: in MX-Edit, save all your programs to a file. Keep it.
-2. Connect the MX400 by USB or MIDI. Find its port: `amidi -l` (Linux).
-3. Start recording: `sh tools/capture_sysex.sh hw:1,0,0 baseline` (replace the port with yours). Stop with Ctrl+C. Result: `baseline.syx`.
-4. On the unit, change exactly one thing (for example one program's Pre Delay) and capture again under a new name.
-5. Compare: the bytes that differ show where that value lives. In the plugin, Library > SysEx capture can also record incoming dumps from the MX400 input.
-6. Repeat for: effect type, routing, bypass, program name, one knob at min, middle and max.
+## 1. Read only (changes nothing on the unit)
+1. Settings: choose the MX400 as output and as input. The status at the top right should say "connected both ways".
+2. Library: press Read loaded program. The effects and routing should match the unit's display.
+3. Library: press Read names. Compare a few names with the unit.
+4. Turn on an effect's bypass on the unit. The plugin should follow.
+5. Library: press Back up the MX400. Keep the file somewhere safe.
 
-## Rules
-- Do not send anything back to the unit until a dump of the same kind has been understood.
-- Never send firmware, bootloader or factory-reset data.
-- Keep captures for yourself; do not publish Lexicon files.
+## 2. Writing (only after the backup worked)
+1. Pick a User program you do not need, press Store here, and check it on the unit.
+2. Restore a backup last.
 
-## What we still need to learn
-- The effect type list and routing list values (CC 12, 19, 39 and CC 28).
-- The bypass on and off values for CC 13, 20, 40.
-- The SysEx dump request and dump layout, any checksum, and any packing of 8-bit data.
+## If something does not work
+Settings, Export debug info writes a text file with the last messages. Library, Save all keeps what the unit sent.

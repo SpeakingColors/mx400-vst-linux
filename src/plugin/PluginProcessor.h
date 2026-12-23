@@ -7,14 +7,17 @@
 #include "Params.h"
 #include "../core/Mx400Map.h"
 #include "../core/Mx400Midi.h"
+#include "../core/Mx400Sysex.h"
 
 // MX400 controller. Audio passes through untouched; the plugin sends MIDI (CC, program change,
 // bank select) to the MX400, either straight to a MIDI port or through the host's MIDI output.
-// Nothing is sent when a project loads unless "Recall on load" is switched on, and then only
-// the controls you have touched.
+// No setting is sent when a project loads unless "Recall on load" is switched on, and then only
+// the controls you have touched. Over USB (both ports chosen) it also talks both ways: it asks the
+// unit who it is, reads programs and names, makes backups, and stores or restores when you ask.
 class Mx400Processor : public juce::AudioProcessor,
                        private juce::Thread,
-                       private juce::MidiInputCallback
+                       private juce::MidiInputCallback,
+                       private juce::AsyncUpdater
 {
 public:
     Mx400Processor();
@@ -74,7 +77,39 @@ public:
     bool outputOpen() const { return outOpen.load(); }
     bool inputOpen() const { return inOpen.load(); }
 
-    // ---- SysEx capture (receive only; the MX-Edit SysEx format is not known, so nothing is sent) ----
+    // ---- the two-way link (needs the MX400's USB ports, in and out) ----
+    struct UnitView
+    {
+        bool online = false, busy = false, failed = false;  // busy: a long job runs; failed: the last action did not work
+        int product = 0, units = 0;                         // product 2 dual stereo, 3 stereo, 4 surround
+        std::string current[2];                             // name of the loaded program (A, B)
+        mx400::ParamSet params[2];
+        std::vector<std::string> names[2];                  // 99 names: factory, user
+        juce::String status;                                // one line for the user
+    };
+    UnitView unitView() const { const juce::ScopedLock sl (viewLock); return view; }
+    int uiRevision() const { return uiRev.load(); }        // changes when the window should rebuild
+    bool unitOnline() const { return linkUp.load(); }
+    bool canReach (int program) const { return linkUp.load() && program < reach.load(); }
+    void connectUnit();
+    void readUnit();                                        // read what is loaded and show it on the controls
+    void fetchNames();
+    void backupUnit();
+    void restoreUnit (const juce::File&);                   // makes a fresh backup first
+    void storeProgram (int program1to99, const juce::String& name);
+    void renameProgram (int program1to99, const juce::String& name);
+    void setUnitEffect (int effect1to4, int typeId);
+    void setUnitRouting (int program, int routing1to5);
+    juce::String unitName (int bank, int program1to99) const;
+    static juce::File backupDir() { return dataDir().getChildFile ("backups"); }
+    static bool hasBackup() { return backupDir().getNumberOfChildFiles (juce::File::findFiles, "*.syx") > 0; }
+    bool pickPortsByName();                                 // message thread: choose the MX400's own ports when none are chosen
+    static juce::String viewKey (const mx400::Map& m, int effect) { return "view_" + juce::String (m.title).substring (0, 6) + "_" + juce::String (effect); }
+    std::function<void (const mx400::Bytes&)> testOut;      // tests only: stands in for the MIDI port
+    void testConnect() { testLink = true; }
+    void testReceive (const mx400::Bytes& b) { const juce::ScopedLock sl (inLock); incoming.push_back (b); }
+
+    // ---- SysEx capture ----
     struct Capture { juce::Time when; mx400::Bytes data; };
     std::vector<Capture> captures() const;
     void clearCaptures();
@@ -93,6 +128,15 @@ private:
     void refreshAtomics();
     void checkPorts();                             // sender thread: close unplugged ports, reopen replugged ones
     void snapshotValues();
+    void handleAsyncUpdate() override;             // message thread: put what was read from the unit on the controls
+    void serviceLink();
+    void post (std::function<void()> f) { const juce::ScopedLock sl (inLock); commands.push_back (std::move (f)); }
+    void say (const juce::String& s, bool failed = false) { { const juce::ScopedLock sl (viewLock); view.status = s; view.failed = failed; } ++uiRev; }
+    void setBusy (bool b) { { const juce::ScopedLock sl (viewLock); view.busy = b; } exclusive = b; ++uiRev; }
+    void readCurrentPrograms (bool applyToControls);
+    void runBackup (std::function<void (bool)> then);
+    void sendSysex (const mx400::Bytes&);
+    int unitFor (int program) const { return program == 0 ? 0 : 1; }
     juce::String describe (const mx400::MidiMsg&) const;
 
     std::vector<std::atomic<float>*> raw;
@@ -116,6 +160,20 @@ private:
     static constexpr int kFifo = 2048;
     juce::AbstractFifo fifo { kFifo };
     std::array<mx400::MidiMsg, kFifo> fifoBuf;
+
+    // two-way link: everything below runs on the sender thread, the window only sees `view`
+    mx400::Link link { [this] (const mx400::Bytes& b) { sendSysex (b); } };
+    juce::CriticalSection inLock;
+    std::vector<std::function<void()>> commands;
+    std::vector<mx400::Bytes> incoming;
+    mutable juce::CriticalSection viewLock;
+    UnitView view;
+    std::atomic<int> uiRev { 0 }, reach { 0 };
+    std::atomic<bool> linkUp { false }, applyPending { false }, testLink { false };
+    bool exclusive = false, portsWereOpen = false, rereadApply = false;
+    int probesLeft = 0;
+    double nextProbe = 0, rereadAt = 0;
+    std::vector<std::atomic<int>> fromUnit;        // a value that came from the unit: must not be sent back
 
     mutable juce::CriticalSection logLock;
     std::deque<std::string> log;

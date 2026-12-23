@@ -4,15 +4,19 @@
 
 <img src="assets/icon.svg" width="96" align="right" alt="icon">
 
-Free, open source MIDI controller plugin (VST3 and standalone) for the Lexicon MX400 hardware effects unit. It sends CC and program change from your DAW to the unit. It does not process audio.
+Free, open source MIDI controller plugin (VST3 and standalone) for the Lexicon MX400 hardware effects unit. Connected by USB it works both ways: it reads programs and names, loads effects, stores and renames programs, and makes and restores full backups. It does not process audio.
 
 <p align="center"><img src="docs/screenshot.png" width="760" alt="MX400 Controller"></p>
 
 ## Status
-Version 0.1, early. Built and checked by tests (237 protocol checks, 33 processor checks), **not yet tested on a real MX400**.
-- Built: Stereo, Dual Stereo and Surround CC maps from the manual, program change with bank select, A/B channels, direct MIDI port or host MIDI out, safe sending (nothing sent on project load, touched-only Send all, manual mode, rate limiting), program notes and favourites, SysEx capture and file check, resizable editor.
-- Raw for now: effect type and routing values (the manual does not print the lists), bypass 127/0 by convention. Graphs are illustrations.
-- Not built: surround trims, ducker, direct I/O, SysEx store, backup and restore (the MX-Edit SysEx format is undocumented; see [capture guide](docs/CAPTURE-GUIDE.md)).
+Version 0.2, test build. Checked against a simulated unit (348 map checks, 257 SysEx checks, 60 plugin checks), **not yet tested on a real MX400**.
+- **Both ways over USB:** finds the unit, reads the loaded program and all 198 names, follows effect, routing and bypass changes made on the front panel, picks effects and routing by name.
+- **Backup and restore:** the whole unit into one file. A restore always makes a fresh backup first.
+- **Store and rename** User programs: only after a backup exists. The old program is saved to a file, and the result is read back and checked.
+- **One way over a 5-pin cable:** the MX400 has no MIDI OUT, so there the plugin can only send (CC and program change).
+- No setting is sent when a project loads, unless you switch on Recall on load.
+
+Not there yet: knobs show raw values from 0 to 127, not milliseconds or Hz, and do not move to the values read from the unit. In Dual Stereo, stored programs and names are those of program A. Graphs are illustrations. Surround trims, ducker and direct I/O are not built.
 
 ## Download
 See [Releases](../../releases). One zip per release: Windows and macOS installers, Linux Flatpak and .vst3, PDF manual.
@@ -33,7 +37,7 @@ See [Releases](../../releases). One zip per release: Windows and macOS installer
 
 ## Docs
 - [MIDI implementation](docs/MIDI-IMPLEMENTATION.md)
-- [SysEx capture guide](docs/CAPTURE-GUIDE.md)
+- [First test on a real unit](docs/CAPTURE-GUIDE.md)
 - [macOS install](docs/macos-install.md)
 - [Code signing notes](docs/code-signing-policy.md)
 - [Interactive mockups](docs/README.md)

@@ -1,27 +1,32 @@
 # Intro
-MX400 Controller is a free, open source plugin that sends MIDI to a Lexicon MX400 hardware effects unit, so you can control the unit from inside your DAW or as a standalone app. It does not process audio: your sound goes through the hardware, the plugin only sends control messages.
+MX400 Controller is a free, open source plugin that controls a Lexicon MX400 hardware effects unit from inside your DAW or as a standalone app. It does not process audio: your sound goes through the hardware, the plugin sends and reads settings.
 Not affiliated with or endorsed by the maker of the MX400. The name is used for compatibility only.
-Version 0.1 is an early build. Everything marked "official only" comes from the printed MX400 manual and has not been tested on a real unit yet.
+Version 0.2 is a test build. It has been tested against a simulated unit, not yet on a real one. Make a backup before you store or restore anything.
 
 # Quick start
-1. Connect the MX400 to your computer with a MIDI interface or its USB port.
-2. Open the plugin. In Settings, pick the MIDI output that goes to the MX400.
-3. On the unit set System > MIDI Channel A (and B for Dual Stereo) to a number from 1 to 16 and match it in the plugin (the plugin cannot send on All). Check that MIDI CC Receive and MIDI Program Receive are on. Bypass Select on the unit decides what bypass does (Dry, Mute, Input Dry, Input Mute).
-4. Pick the configuration at the top (Stereo, Dual Stereo or Surround) to match the unit.
-5. Turn a knob. The plugin sends the matching CC. Use the program boxes for program changes (bank select is sent first).
-Alternative: choose "Host MIDI out" and route the plugin's MIDI output to the MX400 in your DAW.
+1. Connect the MX400 to your computer with its USB cable. A 5-pin MIDI cable also works, but then the plugin can only send: the unit has no MIDI OUT.
+2. Open the plugin. In Settings, choose the MX400 as output and as input. The status at the top right says when it is connected both ways.
+3. Library: press Read loaded program to show what the unit holds, and Read names to fill the grid with its program names.
+4. Library: press Back up the MX400 once and keep the file.
+5. Panel: pick effects and routing from the lists, and turn the knobs. On the unit, MIDI CC Receive and MIDI Program Receive must be on, and MIDI Channel A (and B) must match the plugin.
+
+# Library
+- Double click a program to load it on the unit. Right click marks a favourite.
+- Store here puts the loaded sound into the selected User program. The old program is saved to a file first, and the result is read back and checked.
+- Rename changes the name of the selected User program.
+- Back up the MX400 saves everything the unit holds into one file. Restore a backup puts it back and replaces everything on the unit; a fresh backup is made first. Do not switch the unit off while it runs.
+- Store, Rename and Restore stay off until a backup exists or the unit is connected.
 
 # Safety
-Nothing is sent when a project opens. The unit cannot be read back, so the knobs show what the plugin last sent, not what the unit holds. SEND ALL sends only the controls you have touched. "Recall on load" (off by default) does the same when a project opens. Manual mode sends only when you press SEND ALL. Fast knob sweeps are thinned out so the unit is never flooded; after a program change the plugin waits before sending more.
+No setting is sent when a project opens. When the ports open, the plugin only asks the unit who it is and what is loaded. SEND ALL sends only the controls you have touched. "Recall on load" (off by default) does the same when a project opens. Manual mode sends only when you press SEND ALL.
 
 # Recommendations
-- Set the unit to the same configuration as the plugin before you start.
 - Use the Normal send rate; switch to Slow if the unit misses messages.
-- Use Manual mode while you set up a live project.
-- Store your own favourite programs on the unit itself; the plugin keeps notes and favourites for the 99 programs.
+- Close other MX400 software: on Windows only one program can use the port at a time.
 
 # Limits in this version
-- Effect type and routing values are sent as raw numbers 0 to 127, because the manual does not print the value lists. Bypass on and off use 127 and 0 as a convention (to be verified).
+- Knobs show raw values from 0 to 127, not milliseconds or Hz, and do not move to the values read from the unit. Effects, routing and bypass do follow it.
+- In Dual Stereo, names, Store and Rename work on program A.
 - The graphs are illustrations, not calibrated to the unit.
-- Not built yet: surround channel trims, return ducker, direct I/O, latency ping, program store, backup and restore through SysEx. The SysEx format of MX-Edit is not documented, so the plugin only captures and stores SysEx files and checks them; it never builds or sends MX400 SysEx.
+- Not built yet: surround channel trims, return ducker, direct I/O and latency ping.
 - Standalone app is built for Windows and macOS; on Linux use the plugin.

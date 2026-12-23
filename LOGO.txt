@@ -1,0 +1,2 @@
+The cat head logo in this repository (drawn in src/plugin/PluginEditor.cpp) is copyright Studio 87, all rights reserved.
+It is not covered by the AGPL licence of the source code. If you publish your own version of this plugin, use your own logo.
