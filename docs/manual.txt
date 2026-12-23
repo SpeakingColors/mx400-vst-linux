@@ -40,6 +40,12 @@ Version 0.2 is a test build. It has been tested against a simulated unit, not ye
 # Safety
 No setting is sent when a project opens. When the ports open, the plugin only asks the unit who it is and what is loaded. SEND ALL sends only the controls you have touched. "Recall on load" (off by default) puts the project's whole sound on the unit when it opens. Manual mode sends only when you press SEND ALL.
 
+# About and updates
+- The About part of the Settings page has two buttons for updates and the source code.
+- Open Studio 87 Gear Updater: opens Studio 87 Gear Updater to check this plugin for updates. Nothing is sent anywhere. If it is not installed, the GitHub page opens instead and a one-line note tells you so.
+- Open on GitHub: opens this plugin's home page on GitHub in your browser. Nothing is sent by the plugin.
+- Get Studio 87 Gear Updater from github.com/SpeakingColors/gearupdater/releases.
+
 # Recommendations
 - Use the Normal send rate; switch to Slow if the unit misses messages.
 - Close other MX400 software: on Windows only one program can use the port at a time.
