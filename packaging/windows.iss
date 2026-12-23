@@ -50,7 +50,7 @@ begin
   oldPresets := ExpandConstant('{userappdata}\SpeakingColors\{#Data}');   { pre-rebrand folder }
   oldVendor := ExpandConstant('{userappdata}\SpeakingColors');
   if (DirExists(presets) or DirExists(oldPresets)) and (not UninstallSilent) then
-    if MsgBox('Also delete your saved {#Product} data?' + #13#10 + #13#10 + presets + #13#10 + #13#10 +
+    if MsgBox('Also delete your saved {#Product} data, including your MX400 BACKUPS?' + #13#10 + #13#10 + presets + #13#10 + #13#10 +
               'Choose No to keep them (recommended if you plan to reinstall).', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
         DelTree(presets, True, True, True);
