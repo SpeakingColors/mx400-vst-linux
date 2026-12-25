@@ -831,17 +831,56 @@ public:
             if (fav) { g.setColour (C::amber()); g.setFont (textFont (12.0f)); g.drawText ("*", c.removeFromTop (14).removeFromRight (12), Justification::centred); }
         }
         g.setColour (C::muted()); g.setFont (textFont (11.0f));
-        g.drawText ("Click to select, double click to send, right click for favorite.", Rectangle<int> (left.getX() + 14, grid.getBottom() + 4, left.getWidth() - 28, 16), Justification::centredLeft);
+        g.drawText ("Click to select, double click to load, right click to load, store, copy or save.", Rectangle<int> (left.getX() + 14, grid.getBottom() + 4, left.getWidth() - 28, 16), Justification::centredLeft);
         const auto in = proc.getStr ("inName");
         g.drawText (in.isEmpty() ? "No input chosen: pick the MX400's USB port in Settings." : "Listening on: " + in, Rectangle<int> (sysexBox.getX() + 14, sysexBox.getY() + 12, sysexBox.getWidth() - 28, 16), Justification::centredRight);
     }
     void mouseDown (const MouseEvent& e) override
     {
         const int i = hit (e.getPosition()); if (i < 0) return;
-        if (e.mods.isPopupMenu()) { const auto k = favKey (i).toRawUTF8(); proc.setSetting (k, ! (bool) proc.apvts.state.getProperty (k, false)); repaint(); return; }
+        if (e.mods.isPopupMenu()) { select (i); slotMenu(); return; }
         select (i);
     }
     void mouseDoubleClick (const MouseEvent& e) override { const int i = hit (e.getPosition()); if (i >= 0) { select (i); applySelection(); } }
+    // Everything that can be done with the program under the mouse.
+    void slotMenu()
+    {
+        const auto v = proc.unitView(); const bool can = v.online && ! v.busy, backup = Mx400Processor::hasBackup(), user = bankSel() == 1, dual = targetA.isVisible(); const int i = sel;
+        const auto name = proc.unitName (target(), bankSel(), i); const String key = favKey (i); const String why = ! can ? " (connect the MX400 first)" : ! backup ? " (make a backup first)" : "";
+        PopupMenu m; m.setLookAndFeel (&getLookAndFeel());
+        m.addSectionHeader ((user ? "User " : "Factory ") + String (i).paddedLeft ('0', 2) + (name.isNotEmpty() ? "  " + name : String()));
+        if (dual) { m.addItem (1, "Load as program A"); m.addItem (2, "Load as program B"); } else m.addItem (1, "Load on the MX400");
+        m.addSeparator();
+        if (user) m.addItem (3, "Store the loaded sound here..." + why, can && backup);
+        PopupMenu to; for (int g = 0; g < 10; ++g)
+        {
+            PopupMenu part; for (int n = g * 10 + 1; n <= jmin (99, g * 10 + 10); ++n) { const auto un = proc.unitName (target(), 1, n); part.addItem (1000 + n, String (n).paddedLeft ('0', 2) + "  " + un, ! (user && n == i)); }
+            to.addSubMenu ("User " + String (g * 10 + 1) + " to " + String (jmin (99, g * 10 + 10)), part);
+        }
+        m.addSubMenu ("Copy this program to" + why, to, can && backup);
+        m.addSeparator(); m.addItem (4, "Save as a file..." + String (can ? "" : why), can);
+        if (user) { m.addItem (5, "Put a file here..." + why, can && backup); m.addItem (6, "Rename..." + why, can && backup); m.addItem (7, "Delete..." + why, can && backup); }
+        m.addSeparator(); m.addItem (8, "Favourite", true, (bool) proc.apvts.state.getProperty (key.toRawUTF8(), false));
+        m.showMenuAsync (PopupMenu::Options(), [safe = SafePointer<LibraryPage> (this), i, key] (int r) { if (safe != nullptr && r > 0 && safe->sel == i) safe->slotCommand (r, key); });
+    }
+    void slotCommand (int r, const String& key)
+    {
+        if (r == 1 || r == 2) { if (targetA.isVisible()) (r == 1 ? targetA : targetB).setToggleState (true, sendNotificationSync); applySelection(); }
+        else if (r == 3) storeBtn.onClick(); else if (r == 5) importBtn1.onClick(); else if (r == 6) renameBtn.onClick(); else if (r == 7) deleteBtn.onClick();
+        else if (r == 4)
+        {
+            const int bank = bankSel(), from = sel; auto dir = Mx400Processor::dataDir().getChildFile ("programs"); dir.createDirectory();
+            const auto n = proc.unitName (target(), bank, from);
+            chooser = std::make_unique<FileChooser> ("Save this program", dir.getChildFile (File::createLegalFileName (n.isEmpty() ? "Program " + String (from) : n) + ".syx"), "*.syx");
+            chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting, [this, bank, from] (const FileChooser& fc) { const auto f = fc.getResult(); if (f != File()) proc.exportProgram (target(), bank, from, f.withFileExtension ("syx")); });
+        }
+        else if (r == 8) { proc.setSetting (key.toRawUTF8(), ! (bool) proc.apvts.state.getProperty (key.toRawUTF8(), false)); repaint(); }
+        else if (r > 1000)
+        {
+            const int to = r - 1000, bank = bankSel(), from = sel; const auto old = proc.unitName (target(), 1, to), n = proc.unitName (target(), bank, from);
+            ask.open ("Copy " + (n.isEmpty() ? "program " + String (from) : "\"" + n + "\"") + " to User " + String (to) + "?", "This replaces " + (old.isEmpty() ? String ("the program that is there now") : "\"" + old + "\"") + ". A copy of the old program is saved to a file first.", "Copy", {}, [this, bank, from, to] (const String&) { proc.copyProgram (target(), bank, from, to); }, false);
+        }
+    }
     void select (int i) { sel = i; note.setText (proc.getStr (nickKey (i).toRawUTF8()), dontSendNotification); repaint(); }
 private:
     Rectangle<int> cell (int i) const { const int c = (i - 1) % 6, r = (i - 1) / 6; return Rectangle<int> (grid.getX() + c * 89, grid.getY() + r * 40, 86, 37); }

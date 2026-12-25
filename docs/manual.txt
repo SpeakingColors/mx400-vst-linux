@@ -1,7 +1,7 @@
 # Intro
 MX400 Controller is a free, open source plugin that controls a Lexicon MX400 hardware effects unit from inside your DAW or as a standalone app. The effects are always the hardware: the plugin controls it and can carry your sound to it and back.
 Not affiliated with or endorsed by the maker of the MX400. The name is used for compatibility only.
-Version 0.2 is a test build. It has been tested against a simulated unit, not yet on a real one. Make a backup before you store or restore anything.
+Version 0.2 is a test build. Reading, backup and store work on a real unit; the rest is tested against a simulated one. Make a backup before you store or restore anything.
 
 # Quick start
 1. Connect the MX400 to your computer with its USB cable. A 5-pin MIDI cable also works, but then the plugin can only send: the unit has no MIDI OUT.
@@ -32,8 +32,9 @@ Version 0.2 is a test build. It has been tested against a simulated unit, not ye
 - The DAW's own hardware insert works too: choose DAW insert and put this plugin behind it.
 
 # Library
-- Double click a program to load it on the unit. Right click marks a favourite.
-- Store here puts the loaded sound into the selected User program. The old program is saved to a file first, and the result is read back and checked.
+- Double click a program to load it on the unit.
+- Right click a program for everything you can do with it: load it (as A or B in Dual Stereo), copy it to a User slot you choose, save it as a file, or mark it as a favourite. On a User program you can also store the loaded sound there, put a file there, rename or delete.
+- Store here puts the loaded sound into the selected User program (choose the User tab first; factory programs cannot be replaced). The old program is saved to a file first, and the result is read back and checked.
 - Search shows only programs whose name or note holds your text.
 - Delete: the MX400 has no empty programs, so this leaves one called Empty with both effects bypassed.
 - Put file here puts one saved program into the selected slot. Copies of replaced programs are kept, so you can go back.
@@ -56,7 +57,7 @@ No setting is sent when a project opens. When the ports open, the plugin only as
 - Close other MX400 software: on Windows only one program can use the port at a time.
 
 # Limits in this version
-- Tried on one real MX400 so far (Windows, Ableton Live, USB, Direct I/O): connecting, reading and Find my MX400. Store, restore and most single values are only tested with a simulated unit.
+- Tried on one real MX400 so far (Windows, Ableton Live, USB, Direct I/O): connecting, reading, a full backup, storing a program and Find my MX400. Restore and most single values are only tested with a simulated unit.
 - Over a 5-pin cable the unit rounds the values: the exact ones need USB.
 - Trims per surround channel do not exist on the MX400, so they are not here.
 - Standalone app is built for Windows and macOS; on Linux use the plugin.

@@ -133,6 +133,8 @@ public:
     void renameProgram (int which, int program1to99, const juce::String& name);
     void deleteProgram (int which, int program1to99);       // keeps a copy in a file, then leaves a program that does nothing
     void importProgram (int which, int program1to99, const juce::File&);
+    void exportProgram (int which, int bank, int program1to99, const juce::File&);          // one program as a file; only reads
+    void copyProgram (int which, int fromBank, int from1to99, int toUser1to99);              // factory or user program into a user slot, old one kept in a file
     static juce::File replacedDir() { return dataDir().getChildFile ("replaced programs"); }
     void setUnitEffect (int effect1to4, int typeId);
     void setUnitRouting (int program, int routing1to5);

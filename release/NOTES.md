@@ -1,4 +1,6 @@
-**MX400 Controller v0.2.2 (test build)**
+**MX400 Controller v0.2.3 (test build)**
+
+New in 0.2.3: right click any program in the Library to load it, copy it to the User slot you choose, or save it as a file. On a User slot you can also store the loaded sound right there, put a file there, rename or delete. Copy and save are tested against a simulated MX400, not yet on a real one.
 
 New in 0.2.2: the window opens in the size you left it, all text is bigger, program names are read by themselves and shown at the top, and Dual Stereo shows clearly whether you are on program A or B.
 

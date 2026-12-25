@@ -775,6 +775,42 @@ void Mx400Processor::importProgram (int which, int program, const juce::File& f)
     });
 }
 
+void Mx400Processor::exportProgram (int which, int bank, int program, const juce::File& f)
+{
+    post ([this, which, bank, slot = program - 1, f]
+    {
+        MX_NEEDS_LINK if (which >= reach.load()) { say ("Program B needs the MX400 in Dual Stereo.", true); return; }
+        link.readProgram (unitFor (which), bank == 0 ? kBankFactory : kBankUser, slot, [this, f] (bool ok, const ProgramData& p, const std::string& why)
+        {
+            if (! ok) { say ("Could not read that program: " + juce::String (why), true); return; }
+            const auto d = joinSyx (p.raw); bool read = false; ProgramData back; int product = 0;
+            const bool good = f.replaceWithData (d.data(), d.size()) && readProgramFile (readSyxFile (f, read), back, product) && read && cleanName (back.name) == cleanName (p.name);
+            say (good ? "Saved " + f.getFileName() : "Could not save " + f.getFileName(), ! good);
+        });
+    });
+}
+
+void Mx400Processor::copyProgram (int which, int fromBank, int from, int to)
+{
+    post ([this, which, fromBank, source = from - 1, slot = to - 1]
+    {
+        MX_NEEDS_LINK MX_NEEDS_BACKUP
+        link.readProgram (unitFor (which), fromBank == 0 ? kBankFactory : kBankUser, source, [this, which, slot] (bool ok, const ProgramData& p, const std::string& why)
+        {
+            if (! ok) { say ("Nothing changed: could not read that program. " + juce::String (why), true); return; }
+            keepCopyThen (which, slot, [this, which, slot, p] (const ProgramData&)
+            {
+                link.writeProgram (unitFor (which), slot, p, [this, which, slot] (bool done, const std::string& r)
+                {
+                    setBusy (false);
+                    if (done) { setName (which, slot, r); say ("\"" + juce::String (r) + "\" is in User " + juce::String (slot + 1) + " and checked"); }
+                    else say ("Not copied: " + juce::String (r), true);
+                });
+            });
+        });
+    });
+}
+
 void Mx400Processor::restoreUnit (const juce::File& f)
 {
     bool ok = false; auto msgs = readSyxFile (f, ok); const auto c = checkBackup (msgs);

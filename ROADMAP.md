@@ -8,6 +8,7 @@
 - [x] v0.2: program A and B in Dual Stereo; load, delete and single program files
 - [x] v0.2: Direct I/O with latency ping and Find my MX400, return ducker, surround depth, remembered setup, recall on load
 - [x] v0.2.1: CLAP version
+- [x] v0.2.3: right click menu on every program: load, copy to a chosen slot, save as a file, store, put a file
 - [x] v0.2.2: the window keeps its size, bigger text
 - [x] Real unit, 2026-12-23: found over USB, both programs read, mix changed and put back, found on its ADAT pair by Find my MX400 (Windows, Ableton Live)
 

@@ -223,6 +223,12 @@ int main()
         p->renameProgram (0, 99, "Last One"); CHECK (waitFor ([&] { return p->unitName (0, 1, 99) == "Last One"; }));
         p->deleteProgram (0, 7); CHECK (waitFor ([&] { return p->unitName (0, 1, 7) == "Empty"; })); CHECK (sim.user[6].name == "Empty" && sim.user[6].params[mx400::ParamId (2, mx400::prm::Bypass)] == 1);
         p->importProgram (0, 8, Mx400Processor::replacedDir().findChildFiles (juce::File::findFiles, false, "*User 7 *")[0]); CHECK (waitFor ([&] { return p->unitName (0, 1, 8) == "User 7"; })); CHECK (sim.user[7].params == SimMx400().user[6].params);
+        {   // copy a factory program into a chosen user slot, and one program to a file and back
+            const auto before = sim.user[20].name; p->copyProgram (0, 0, 3, 21); CHECK (waitFor ([&] { return p->unitName (0, 1, 21) == juce::String (mx400::cleanName (sim.factory[2].name)); }));
+            CHECK (sim.user[20].params == sim.factory[2].params); CHECK (Mx400Processor::replacedDir().findChildFiles (juce::File::findFiles, false, "*User 21 *").size() == 1); CHECK (before != sim.user[20].name);
+            const auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("mx400-one.syx"); f.deleteFile(); const int w = sim.writes; p->exportProgram (0, 1, 9, f); CHECK (waitFor ([&] { return p->unitView().status.startsWith ("Saved"); })); CHECK (sim.writes == w);
+            p->importProgram (0, 30, f); CHECK (waitFor ([&] { return p->unitName (0, 1, 30) == juce::String (mx400::cleanName (sim.user[8].name)); })); CHECK (sim.user[29].params == sim.user[8].params); f.deleteFile();
+        }
         const auto file = Mx400Processor::backupDir().findChildFiles (juce::File::findFiles, false, "*.syx")[0];
         p->restoreUnit (file); CHECK (waitFor ([&] { return p->unitView().status.startsWith ("Restored"); }));
         CHECK (sim.user[11].name == "User 12" && sim.user[98].name == "User 99" && Mx400Processor::backupDir().getNumberOfChildFiles (juce::File::findFiles, "*.syx") == 2);

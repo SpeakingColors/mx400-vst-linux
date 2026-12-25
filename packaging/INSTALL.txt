@@ -13,7 +13,7 @@ Windows
   To avoid that screen: your browser marks downloads as "from the internet" and Windows warns about marked files. Either
   - right click the downloaded zip, choose Properties, tick Unblock, click OK, and only then extract it, or
   - download it with the Terminal app instead of the browser, which adds no mark:
-      curl.exe -L -o "$HOME\Downloads\MX400Controller.zip" https://github.com/SpeakingColors/mx400-vst-linux/releases/download/v0.2.2/MX400Controller-v0.2.2.zip
+      curl.exe -L -o "$HOME\Downloads\MX400Controller.zip" https://github.com/SpeakingColors/mx400-vst-linux/releases/download/v0.2.3/MX400Controller-v0.2.3.zip
   Only do this for files from the official release page.
   Remove: Settings > Apps > MX400 Controller > Uninstall. It asks if you also want your saved data deleted
   (default is No, so it stays).
