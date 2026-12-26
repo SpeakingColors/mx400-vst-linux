@@ -9,7 +9,7 @@ Free, open source MIDI controller plugin (VST3, CLAP and standalone) for the Lex
 <p align="center"><img src="docs/screenshot.png" width="760" alt="MX400 Controller"></p>
 
 ## Status
-Version 0.2, test build. Checked against a simulated unit and a simulated audio interface (349 map, 269 SysEx, 1464 value and audio, 105 plugin checks), **not yet tested on a real MX400**.
+Version 0.2. Checked against a simulated unit and a simulated audio interface (349 map, 269 SysEx, 1464 value and audio, 105 plugin checks), on a real MX400 reading, backup and store work, the rest is **not yet confirmed there**.
 - **Real values, both ways:** knobs show ms, seconds, Hz, dB, BPM and note values. Turn a knob here and the unit follows; turn one on the unit and the plugin follows. Double click a value to type one.
 - **Use it like a plugin:** Direct I/O (beta) sends a return track to the MX400 through your audio interface and brings it back. Find my MX400 looks for the right pair, Ping latency measures the round trip and tells the DAW.
 - **Programs:** all names, search, favourites, load, store, rename, delete, and single programs from files, for program A and B. Changes need a backup first, keep a copy of the old program, and are read back and checked.

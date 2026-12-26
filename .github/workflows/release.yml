@@ -212,5 +212,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then gh release upload "$TAG" "$ZIP" --clobber
-          else gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --prerelease --title "$PRODUCT $TAG (test build)" --notes "Test build."; fi
+          else gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "$PRODUCT $TAG" --notes-file release/NOTES.md; fi
           gh release edit "$TAG" --notes-file release/NOTES.md

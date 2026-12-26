@@ -1,4 +1,8 @@
-**MX400 Controller v0.2.4 (test build)**
+**MX400 Controller v0.2.5**
+
+New in 0.2.5
+- Linux: the DAW keeps the computer keyboard while you use the window. You can play notes and press the space bar right after turning a knob. Only a text field takes the keys while you type in it. Tested in a stand-in window, not yet in every DAW.
+- Seen working on a real MX400 in Bitwig on Linux.
 
 New in 0.2.4, Linux: one data folder for every DAW. ~/.local/share/Studio 87/MX400, also a DAW installed as a Flatpak (Bitwig, Reaper and Ardour from Flathub). What an older version kept elsewhere (~/.config/Studio 87, or a Flatpak DAW's own folder under ~/.var/app) is copied there once, the newer file wins, and the old folder stays with a note in it.
 
@@ -16,7 +20,7 @@ Use a Lexicon MX400 almost like a plugin: control it both ways over USB, and sen
 - Fixed: Dual Stereo projects could lose all their settings when opened again. Those projects open correctly now.
 
 **Read this first**
-- Tested against a simulated unit, **not yet on a real MX400**. Start with the read-only steps in docs/CAPTURE-GUIDE.md and make a backup.
+- On a real MX400 reading, backup and store work; the rest is tested against a simulated unit. Start with the read-only steps in docs/CAPTURE-GUIDE.md and make a backup.
 - Two-way needs the USB cable. The MX400 has no MIDI OUT, so a 5-pin cable can only send.
 - Direct I/O adds delay (the ping shows how much). The DAW makes up for it in playback, not when you play live.
 - Projects saved with v0.1 still load.

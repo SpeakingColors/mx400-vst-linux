@@ -1,7 +1,7 @@
 # Intro
 MX400 Controller is a free, open source plugin that controls a Lexicon MX400 hardware effects unit from inside your DAW or as a standalone app. The effects are always the hardware: the plugin controls it and can carry your sound to it and back.
 Not affiliated with or endorsed by the maker of the MX400. The name is used for compatibility only.
-Version 0.2 is a test build. Reading, backup and store work on a real unit; the rest is tested against a simulated one. Make a backup before you store or restore anything.
+Reading, backup and store work on a real unit; the rest is tested against a simulated one. Make a backup before you store or restore anything.
 
 # Quick start
 1. Connect the MX400 to your computer with its USB cable. A 5-pin MIDI cable also works, but then the plugin can only send: the unit has no MIDI OUT.
