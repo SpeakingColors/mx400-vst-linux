@@ -1,5 +1,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#if JUCE_LINUX
+#include "../Studio87Data.h"
+#endif
 
 using namespace mx400;
 
@@ -1042,6 +1045,9 @@ void Mx400Processor::clearCaptures() { const juce::ScopedLock sl (capLock); caps
 
 juce::File Mx400Processor::dataDir()
 {
+   #if JUCE_LINUX
+    if (const auto p = s87::productDir ("MX400"); ! p.empty()) return juce::File (juce::String (juce::CharPointer_UTF8 (p.u8string().c_str())));   // one folder for every DAW, also Flatpak ones
+   #endif
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Studio 87").getChildFile ("MX400");
 }
 

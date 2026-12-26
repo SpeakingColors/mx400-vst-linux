@@ -1,4 +1,6 @@
-**MX400 Controller v0.2.3 (test build)**
+**MX400 Controller v0.2.4 (test build)**
+
+New in 0.2.4, Linux: one data folder for every DAW. ~/.local/share/Studio 87/MX400, also a DAW installed as a Flatpak (Bitwig, Reaper and Ardour from Flathub). What an older version kept elsewhere (~/.config/Studio 87, or a Flatpak DAW's own folder under ~/.var/app) is copied there once, the newer file wins, and the old folder stays with a note in it.
 
 New in 0.2.3: right click any program in the Library to load it, copy it to the User slot you choose, or save it as a file. On a User slot you can also store the loaded sound right there, put a file there, rename or delete. Copy and save are tested against a simulated MX400, not yet on a real one.
 
